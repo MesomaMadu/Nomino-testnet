@@ -1,0 +1,47 @@
+/**
+ * JSON schemas for every route with a body (Fastify validates them before the handler runs).
+ * `additionalProperties: false` rejects unknown fields (R17); sizes are capped. Amounts are
+ * decimal integer strings in 6-decimal ERC-20 units, never floats (R5).
+ */
+
+const amount = { type: 'string', pattern: '^[1-9][0-9]{0,77}$' } as const
+
+export const verifyBody = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['message', 'signature'],
+  properties: {
+    message: { type: 'string', minLength: 1, maxLength: 2048 },
+    signature: { type: 'string', pattern: '^0x[0-9a-fA-F]{130,}$', maxLength: 4096 },
+  },
+} as const
+
+export const profileBody = {
+  type: 'object',
+  additionalProperties: false,
+  minProperties: 1,
+  properties: {
+    handle: { anyOf: [{ type: 'string', pattern: '^[a-zA-Z0-9_]{3,20}$' }, { type: 'null' }] },
+    ratePerSecond: { anyOf: [amount, { type: 'null' }] },
+    available: { type: 'boolean' },
+  },
+} as const
+
+export const createCallBody = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['payee', 'budget'],
+  properties: {
+    payee: { type: 'string', pattern: '^[a-zA-Z0-9_]{3,20}$' },
+    budget: amount,
+    /** The rate the payer saw. If the callee changed it since, the call is refused (409). */
+    ratePerSecond: amount,
+  },
+} as const
+
+export const lockBody = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['txHash'],
+  properties: { txHash: { type: 'string', pattern: '^0x[0-9a-fA-F]{64}$' } },
+} as const
