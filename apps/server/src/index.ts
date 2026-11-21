@@ -76,8 +76,9 @@ app.server.on('upgrade', (req, socket, head) => {
       }
       const session = await getSession(parseCookies(req.headers.cookie)[config.cookieName]).catch(() => null)
       if (!session) return why('session', '401 Unauthorized')
+      if (!session.address) return why('wallet', '409 Conflict')
       if (ticketAddress && ticketAddress !== session.address.toLowerCase()) return why('ticket-owner', '403 Forbidden')
-      wss.handleUpgrade(req, socket, head, (ws) => attach(ws, session))
+      wss.handleUpgrade(req, socket, head, (ws) => attach(ws, { ...session, address: session.address! }))
     } catch {
       refuse(socket, '400 Bad Request')
     }

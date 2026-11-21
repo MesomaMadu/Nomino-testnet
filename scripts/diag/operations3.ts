@@ -7,7 +7,7 @@
 import { createHash } from 'node:crypto'
 import net from 'node:net'
 import { WebSocket } from 'ws'
-import { BASE, Client, ORIGIN, db, kv, readLog, sleep, usdcBalance, waitFor } from './harness.ts'
+import { BASE, Client, ORIGIN, db, kv, privy, readLog, sleep, usdcBalance, waitFor } from './harness.ts'
 import { check, makePayer, mine, openOnChain, placeCall, units, waitSettled, type Terms } from './flows.ts'
 
 export async function reviewFixes(ctx: { alice: Client }) {
@@ -19,7 +19,13 @@ export async function reviewFixes(ctx: { alice: Client }) {
 
   // An edge that drops the Origin header: the browser-set Sec-Fetch-Site still proves a same-origin request.
   const post = async (headers: Record<string, string>) =>
-    (await fetch(`${BASE}/auth/nonce`, { method: 'POST', headers })).status
+    (
+      await fetch(`${BASE}/auth/privy`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', ...headers },
+        body: JSON.stringify({ accessToken: await privy.mint(`did:privy:edge${Math.random().toString(36).slice(2, 12)}`) }),
+      })
+    ).status
   check('no Origin, same-origin fetch metadata and an allowed Referer: accepted',
     (await post({ 'sec-fetch-site': 'same-origin', referer: `${ORIGIN}/` })) === 200)
   check('no Origin, same-origin fetch metadata and a foreign Referer: refused',
@@ -68,8 +74,7 @@ export async function reviewFixes(ctx: { alice: Client }) {
   check('a ticket cannot be requested without a session', (await fetch(`${BASE}/ws-ticket`, { method: 'POST', headers: { origin: ORIGIN } })).status === 401)
   const edgeForeign = new Client()
   edgeForeign.edge = true
-  const unknown = await fetch(`${BASE}/auth/nonce`, { method: 'POST', headers: { 'sec-fetch-site': 'same-origin', 'x-forwarded-host': 'unknown-edge.example', 'x-forwarded-proto': 'https' } })
-  check('a forwarded host that maps to no allowed site is refused', unknown.status === 403)
+  check('a forwarded host that maps to no allowed site is refused', (await post({ 'sec-fetch-site': 'same-origin', 'x-forwarded-host': 'unknown-edge.example', 'x-forwarded-proto': 'https' })) === 403)
   // A throwaway wallet: a second socket for alice would replace her real one.
   const probe = await makePayer(7)
   const upgrades = async (headers: Record<string, string>) =>
@@ -126,12 +131,17 @@ export async function reviewFixes(ctx: { alice: Client }) {
   check('signing out closes the open WebSocket', code === 4401, String(code))
 
   // Rate limits count each client behind the proxy separately.
-  const nonce = (ip: string) => fetch(`${BASE}/auth/nonce`, { method: 'POST', headers: { origin: ORIGIN, 'x-forwarded-for': ip } }).then((r) => r.status)
+  const nonce = (ip: string) =>
+    fetch(`${BASE}/auth/privy`, {
+      method: 'POST',
+      headers: { origin: ORIGIN, 'content-type': 'application/json', 'x-forwarded-for': ip },
+      body: JSON.stringify({ accessToken: 'aaaaaaaaaaaa.bbbbbbbbbbbb.cccccccccccc' }),
+    }).then((r) => r.status)
   let limited = 0
   for (let i = 0; i < 130; i++) if ((await nonce('203.0.113.7')) === 429) limited++
   const other = await nonce('203.0.113.8')
   const spoof = await nonce('198.51.100.1, 203.0.113.9') // the proxy appended the real client last
-  check('one noisy client is limited without locking out others behind the same proxy', limited > 0 && other === 200 && spoof === 200)
+  check('one noisy client is limited without locking out others behind the same proxy', limited > 0 && other !== 429 && spoof !== 429)
 
   // A socket reset in the middle of the upgrade must not take the server down.
   const raw = net.connect(Number(new URL(BASE).port), '127.0.0.1')

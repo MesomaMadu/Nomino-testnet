@@ -19,22 +19,20 @@ export function ProfileCard() {
   const cfg = me?.platform
   const publicClient = usePublicClient({ chainId: CHAIN_ID })
   const { writeContractAsync } = useWriteContract()
-  const [draft, setDraft] = useState<{ handle?: string; rate?: string }>({})
+  const [draft, setDraft] = useState<{ rate?: string }>({})
   const [busy, setBusy] = useState<'save' | 'settler' | 'toggle' | null>(null)
-  const handle = draft.handle ?? me?.user.handle ?? ''
+  const handle = me?.user.handle ?? ''
   const rate = draft.rate ?? me?.user.ratePerSecond ?? ''
-  const setHandle = (v: string) => setDraft((d) => ({ ...d, handle: v }))
   const setRate = (v: string) => setDraft((d) => ({ ...d, rate: v }))
 
   const refresh = () => qc.invalidateQueries({ queryKey: ['me'] })
   const rateOk = /^[1-9][0-9]{0,12}$/.test(rate)
-  const handleOk = /^[a-zA-Z0-9_]{3,20}$/.test(handle)
-  const saved = me?.user.handle === handle.toLowerCase() && me?.user.ratePerSecond === rate
+  const saved = me?.user.ratePerSecond === rate
 
   async function save() {
     setBusy('save')
     try {
-      await api('/me/profile', { method: 'PUT', body: JSON.stringify({ handle, ratePerSecond: rate }) })
+      await api('/me/profile', { method: 'PUT', body: JSON.stringify({ ratePerSecond: rate }) })
       await refresh()
       setDraft({})
       toast.success('Profile saved')
@@ -86,14 +84,8 @@ export function ProfileCard() {
       <h2 className="display text-xl font-semibold">Get paid for calls</h2>
       <p className="mt-1 text-sm text-[var(--muted)] text-pretty">Set up once to receive calls and earn USDC per second.</p>
 
-      <p className="mt-4 text-xs font-semibold uppercase tracking-[0.08em] text-[var(--subtle)]">1. Handle and rate</p>
-      <input
-        className="field mt-2"
-        placeholder="handle (letters, numbers, underscore)"
-        value={handle}
-        onChange={(e) => setHandle(e.target.value.trim())}
-        aria-label="Handle"
-      />
+      <p className="mt-4 text-xs font-semibold uppercase tracking-[0.08em] text-[var(--subtle)]">1. Rate</p>
+      <p className="mt-1 text-sm text-[var(--muted)]">People call you as @{handle}.</p>
       <input
         className="field mono mt-2 text-sm"
         inputMode="numeric"
@@ -105,7 +97,7 @@ export function ProfileCard() {
       {rateOk && (
         <p className="mt-1 text-xs text-[var(--muted)]">That is {perSecond(rate)} USDC per second, or {perMinute(rate)} USDC per minute.</p>
       )}
-      <button className="btn-primary mt-3" disabled={!handleOk || !rateOk || saved || busy !== null} onClick={() => void save()}>
+      <button className="btn-primary mt-3" disabled={!rateOk || saved || busy !== null} onClick={() => void save()}>
         {saved ? 'Saved' : busy === 'save' ? 'Saving...' : 'Save'}
       </button>
 

@@ -64,6 +64,16 @@ export const config = {
   escrowAddress: optionalAddress('VITE_CALL_ESCROW_ADDRESS'),
   /** Public address of the platform settler wallet (the key lives only in the worker). */
   settlerAddress: optionalAddress('SETTLER_ADDRESS'),
+  /**
+   * Privy sign-in. The app id is public; the secret is used only by the server. The base URLs can point
+   * at a local stand-in for the diagnostics, and are ignored in production.
+   */
+  privy: {
+    appId: process.env.VITE_PRIVY_APP_ID?.trim() || undefined,
+    appSecret: process.env.PRIVY_APP_SECRET?.trim() || undefined,
+    authBase: (!isProd && process.env.PRIVY_AUTH_BASE?.trim()) || 'https://auth.privy.io',
+    apiBase: (!isProd && process.env.PRIVY_API_BASE?.trim()) || 'https://api.privy.io',
+  },
   stunUrls: (process.env.VITE_STUN_URLS ?? 'stun:stun.l.google.com:19302')
     .split(',')
     .map((s) => s.trim())

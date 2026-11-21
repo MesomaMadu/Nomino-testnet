@@ -9,6 +9,7 @@ import type { Hex } from 'viem'
 import { voucherTypedData } from '../packages/shared/src/voucher.ts'
 import { Client, ORIGIN, BASE, db, escrow, kv, onchainSession, setup, sleep, startServer, stopServer, teardown, usdcBalance } from './diag/harness.ts'
 import { conformance } from './diag/conformance.ts'
+import { identity } from './diag/identity.ts'
 import { operationsBeforeRestart } from './diag/operations1.ts'
 import { operationsAtEnd } from './diag/operations2.ts'
 import { reviewFixes } from './diag/operations3.ts'
@@ -43,11 +44,14 @@ try {
   const k = kv()
   const keys = await k.keys('sess:*')
   check('session id is not stored in clear in Redis (only its hash)', keys.length > 0 && !keys.some((x) => probe.cookie.includes(x.slice(5))))
-  const strange = await probe.api('PUT', '/me/profile', { handle: 'abc', extra: 1 })
+  const strange = await probe.api('PUT', '/me/profile', { ratePerSecond: '50', extra: 1 })
   check('unknown field in a body is rejected (400)', strange.status === 400)
+  const viaProfile = await probe.api('PUT', '/me/profile', { handle: 'abc' })
+  check('the username can no longer be set through the profile route (400)', viaProfile.status === 400)
   const zeroRate = await probe.api('PUT', '/me/profile', { ratePerSecond: '0' })
   check('rate of zero is rejected (400)', zeroRate.status === 400)
-  const notReady = await probe.api('PUT', '/me/profile', { handle: 'probe_user', ratePerSecond: '50000', available: true })
+  await probe.api('PUT', '/me/username', { username: 'probe_user' })
+  const notReady = await probe.api('PUT', '/me/profile', { ratePerSecond: '50000', available: true })
   check('cannot go available before registering the settler (409)', notReady.status === 409)
 
   // ---------------------------------------------------------------- S2 onboarding
@@ -55,8 +59,6 @@ try {
   const alice = await makeCallee('alice', 50_000n)
   const me = await alice.api<{ settlerReady: boolean; user: { available: boolean } }>('GET', '/me')
   check('callee profile ready: settler registered on chain, available', me.body.settlerReady === true && me.body.user.available === true)
-  const dupe = await probe.api('PUT', '/me/profile', { handle: 'ALICE' })
-  check('handles are unique case-insensitively (409)', dupe.status === 409)
   const pub = await probe.api<Record<string, unknown>>('GET', '/users/alice')
   check('public profile shows only handle, rate and availability', Object.keys(pub.body).sort().join() === 'available,handle,ratePerSecond' && pub.body.available === true)
 
@@ -246,6 +248,7 @@ try {
   await alice.connect() // the crash dropped every socket; sessions survive in Redis
 
   await conformance(alice)
+  await identity()
 
   // ---------------------------------------------------------------- S9 websocket rules
   console.log('\n-- websocket rules')
@@ -271,7 +274,7 @@ try {
 
   console.log('\n-- rate limiting')
   let limited = false
-  for (let i = 0; i < 140 && !limited; i++) limited = (await fetch(`${BASE}/auth/nonce`, { method: 'POST', headers: { origin: ORIGIN } })).status === 429
+  for (let i = 0; i < 140 && !limited; i++) limited = (await fetch(`${BASE}/auth/privy`, { method: 'POST', headers: { origin: ORIGIN, 'content-type': 'application/json' }, body: JSON.stringify({ accessToken: 'aaaaaaaaaaaa.bbbbbbbbbbbb.cccccccccccc' }) })).status === 429
   check('sign-in endpoints are rate limited per source', limited)
 
   await pool2.end()

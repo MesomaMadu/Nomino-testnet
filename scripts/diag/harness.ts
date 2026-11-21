@@ -20,7 +20,8 @@ import {
 } from 'viem'
 import { generatePrivateKey, privateKeyToAccount, type PrivateKeyAccount } from 'viem/accounts'
 import { arcTestnet } from 'viem/chains'
-import { createSiweMessage } from 'viem/siwe'
+import { createServer as createHttpServer, type Server as HttpServer } from 'node:http'
+import { SignJWT, exportSPKI, generateKeyPair, type CryptoKey } from 'jose'
 
 export const USDC: Address = '0x3600000000000000000000000000000000000000'
 export const ANVIL_PORT = 8546
@@ -30,6 +31,95 @@ export const ORIGIN = 'http://localhost:5173'
 export const RPC = `http://127.0.0.1:${ANVIL_PORT}`
 
 const sh = (label: string) => createWriteStream(`/tmp/diag-${label}.log`)
+
+
+// ---------------------------------------------------------------- a stand-in for Privy
+// The server asks Privy for two things: the key that verifies access tokens, and which wallets a user
+// holds. This local copy answers both, and mints tokens the way Privy does, so sign-in can be tested
+// end to end without a real account. The real Privy is never contacted.
+export const PRIVY_PORT = 3199
+export const PRIVY_APP_ID = 'diag-app'
+export const PRIVY_SECRET = 'diag-secret'
+
+export type WalletKind = 'embedded' | 'external' | 'smart'
+interface FakeWallet { address: string; kind: WalletKind }
+
+let privyKeys: { privateKey: CryptoKey; pem: string } | null = null
+let privyHttp: HttpServer | null = null
+
+export const privy = {
+  wallets: new Map<string, FakeWallet[]>(),
+  /** When true the wallet lookup answers 500, as if Privy were down. */
+  down: false,
+  requests: { config: 0, users: 0, unauthorised: 0 },
+  setWallets(did: string, list: FakeWallet[]) {
+    this.wallets.set(did, list)
+  },
+  async start() {
+    privyKeys = await makePrivyKeys()
+    privyHttp = createHttpServer((req, res) => {
+      const url = new URL(req.url ?? '/', 'http://x')
+      const send = (code: number, body: unknown) => {
+        res.writeHead(code, { 'content-type': 'application/json' })
+        res.end(JSON.stringify(body))
+      }
+      if (url.pathname === `/api/v1/apps/${PRIVY_APP_ID}`) {
+        this.requests.config++
+        return send(200, { id: PRIVY_APP_ID, verification_key: privyKeys!.pem })
+      }
+      const m = /^\/v1\/users\/(.+)$/.exec(url.pathname)
+      if (m) {
+        this.requests.users++
+        const expected = `Basic ${Buffer.from(`${PRIVY_APP_ID}:${PRIVY_SECRET}`).toString('base64')}`
+        if (req.headers.authorization !== expected || req.headers['privy-app-id'] !== PRIVY_APP_ID) {
+          this.requests.unauthorised++
+          return send(401, { error: 'unauthorised' })
+        }
+        if (this.down) return send(500, { error: 'down' })
+        const did = decodeURIComponent(m[1])
+        const list = this.wallets.get(did)
+        if (!list) return send(404, { error: 'not found' })
+        const accounts = list.map((w) =>
+          w.kind === 'embedded'
+            ? { type: 'wallet', address: w.address, chain_type: 'ethereum', wallet_client_type: 'privy', connector_type: 'embedded' }
+            : w.kind === 'external'
+              ? { type: 'wallet', address: w.address, chain_type: 'ethereum', wallet_client_type: 'metamask', connector_type: 'injected' }
+              : { type: 'smart_wallet', address: w.address, smart_wallet_type: 'safe' },
+        )
+        return send(200, { id: did, linked_accounts: [{ type: 'google_oauth', email: 'diag@example.test' }, ...accounts] })
+      }
+      send(404, { error: 'not found' })
+    })
+    await new Promise<void>((resolve) => privyHttp!.listen(PRIVY_PORT, '127.0.0.1', resolve))
+  },
+  async stop() {
+    await new Promise<void>((resolve) => (privyHttp ? privyHttp.close(() => resolve()) : resolve()))
+    privyHttp = null
+  },
+  /** An access token as Privy issues it (ES256, issuer privy.io, audience the app id), with one thing optionally wrong. */
+  async mint(
+    did: string,
+    o: { aud?: string; iss?: string; expiresIn?: string; otherKey?: boolean; hs256?: boolean; sub?: string | null } = {},
+  ): Promise<string> {
+    const jwt = new SignJWT({ sid: 'diag-session' })
+      .setIssuedAt()
+      .setIssuer(o.iss ?? 'privy.io')
+      .setAudience(o.aud ?? PRIVY_APP_ID)
+      .setExpirationTime(o.expiresIn ?? '1h')
+    if (o.sub !== null) jwt.setSubject(o.sub ?? did)
+    if (o.hs256) {
+      // The classic key-confusion attack: sign with the public key text as an HMAC secret.
+      return jwt.setProtectedHeader({ alg: 'HS256' }).sign(new TextEncoder().encode(privyKeys!.pem))
+    }
+    const key = o.otherKey ? (await generateKeyPair('ES256')).privateKey : privyKeys!.privateKey
+    return jwt.setProtectedHeader({ alg: 'ES256' }).sign(key)
+  },
+}
+
+async function makePrivyKeys() {
+  const { privateKey, publicKey } = await generateKeyPair('ES256', { extractable: true })
+  return { privateKey, pem: await exportSPKI(publicKey) }
+}
 
 export const pub = createPublicClient({ chain: arcTestnet, transport: http(RPC) })
 export const test = createTestClient({ chain: arcTestnet, mode: 'anvil', transport: http(RPC) })
@@ -113,6 +203,10 @@ export function serverEnv(extra: Record<string, string> = {}) {
     WORKER_METRICS_PORT: '9202',
     RL_RINGS_PER_CALLEE: '500',
     ESCROW_DEPLOY_BLOCK: '',
+    PRIVY_AUTH_BASE: `http://127.0.0.1:${PRIVY_PORT}`,
+    PRIVY_API_BASE: `http://127.0.0.1:${PRIVY_PORT}`,
+    VITE_PRIVY_APP_ID: PRIVY_APP_ID,
+    PRIVY_APP_SECRET: PRIVY_SECRET,
     APP_EDGE_HOSTS: `edge-diag.example=${ORIGIN}`,
     INDEXER_POLL_MS: '500',
     OPS_INTERVAL_MS: '1000',
@@ -189,12 +283,14 @@ export async function setup() {
   await redis.flushdb()
   redis.disconnect()
 
+  await privy.start()
   await startServer()
   await startWorker()
 }
 
 export function teardown() {
   for (const p of Object.values(procs)) p.kill('SIGKILL')
+  void privy.stop()
 }
 
 export function db() {
@@ -260,25 +356,23 @@ export class Client {
     return this.account.address.toLowerCase() as Address
   }
 
-  async login(): Promise<Response> {
-    const { nonce } = (await (await fetch(`${BASE}/auth/nonce`, { method: 'POST', headers: this.who })).json()) as { nonce: string }
-    const message = createSiweMessage({
-      address: this.account.address,
-      chainId: 5042002,
-      domain: new URL(ORIGIN).host,
-      nonce,
-      uri: ORIGIN,
-      version: '1',
-      issuedAt: new Date(),
-      expirationTime: new Date(Date.now() + 60_000),
-    })
-    const signature = await this.account.signMessage({ message })
-    const res = await fetch(`${BASE}/auth/verify`, {
+  /** The user's Privy id. */
+  did = `did:privy:diag${Math.random().toString(36).slice(2, 12)}${Date.now().toString(36)}`
+
+  /**
+   * Sign in the way the web app does: Privy has issued an access token, the server turns it into a session.
+   * By default the user already has one embedded wallet (their key); `noWallet` signs in before the wallet step.
+   */
+  async login(opts: { noWallet?: boolean } = {}): Promise<Response> {
+    if (!opts.noWallet) privy.setWallets(this.did, [{ address: this.account.address, kind: 'embedded' }])
+    const accessToken = await privy.mint(this.did)
+    const res = await fetch(`${BASE}/auth/privy`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json', ...this.who },
-      body: JSON.stringify({ message, signature }),
+      headers: { 'content-type': 'application/json', ...this.who, ...(this.cookie ? { cookie: this.cookie } : {}) },
+      body: JSON.stringify({ accessToken }),
     })
-    this.cookie = res.headers.get('set-cookie')?.split(';')[0] ?? ''
+    const issued = res.headers.get('set-cookie')?.split(';')[0]
+    if (issued) this.cookie = issued
     return res
   }
 

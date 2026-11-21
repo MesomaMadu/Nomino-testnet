@@ -5,3 +5,4 @@ dist
 .circle
 recovery_file*
 *.log
+!.env.example

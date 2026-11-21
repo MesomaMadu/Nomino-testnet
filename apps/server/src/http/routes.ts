@@ -9,17 +9,27 @@ import {
 } from '../../../../packages/shared/src/voucher.ts'
 import { config, ARC_TESTNET_CHAIN_ID } from '../config.ts'
 import { log } from '../log.ts'
-import { createSession, destroySession, getSession, issueNonce, issueWsTicket, verifySiwe, type Session } from '../auth/index.ts'
+import { createSession, destroySession, getSession, issueWsTicket, setSessionAddress, type Session } from '../auth/index.ts'
+import { getPrivyWallets, privyConfigured, verifyPrivyToken } from '../auth/privy.ts'
 import { calleeReady, escrowAddress } from '../chain/escrow.ts'
 import { chainClient } from '../chain/client.ts'
-import { kv, rateLimited } from '../db/index.ts'
+import { db, kv, rateLimited } from '../db/index.ts'
 import { createCall, getCall, listCallsForUser, type Call } from '../ledger/calls.ts'
-import { getUserByHandle, getUserById, updateProfile } from '../ledger/users.ts'
+import {
+  attachWallet,
+  claimUsername,
+  getUserByHandle,
+  getUserById,
+  updateProfile,
+  upsertPrivyUser,
+  usernameProblem,
+  usernameTaken,
+} from '../ledger/users.ts'
 import { busyCallee, callOf, peers } from '../signaling/rooms.ts'
 import { closeSocketFor } from '../signaling/index.ts'
 import { AlreadyInCall, cancelUnregistered, registerLive, submitLock } from '../signaling/calls.ts'
 import { turnCredentialsFor } from '../signaling/turn.ts'
-import { createCallBody, lockBody, profileBody, verifyBody } from './schemas.ts'
+import { createCallBody, lockBody, privyBody, profileBody, usernameBody, walletBody } from './schemas.ts'
 
 /**
  * HTTPS API (spec 8.3): Fastify, JSON-schema validation on every body with unknown fields
@@ -193,36 +203,59 @@ export async function buildApp(): Promise<FastifyInstance> {
     if (await rateLimited('api', session.userId, 120, config.rateLimits.windowSeconds)) return err(reply, 429, 'rate-limited')
     req.session = session
   }
+  /** Calling needs a wallet: sign-in alone is not enough. */
+  const walletRequired = async (req: FastifyRequest, reply: FastifyReply) => {
+    await authed(req, reply)
+    if (reply.sent) return
+    if (!req.session!.address) return err(reply, 409, 'wallet-required')
+  }
   const authLimit = async (req: FastifyRequest, reply: FastifyReply) => {
     if (await rateLimited('auth', req.ip, config.rateLimits.authPerIp, config.rateLimits.windowSeconds)) return err(reply, 429, 'rate-limited')
+  }
+
+  const didOf = async (userId: string): Promise<string | null> => {
+    const { rows } = await db().query<{ privy_did: string | null }>('select privy_did from users where id = $1', [userId])
+    return rows[0]?.privy_did ?? null
   }
 
   app.get('/healthz', () => ({ ok: true }))
 
   // ---- auth ----
-  app.post('/auth/nonce', { preHandler: authLimit }, async () => ({ nonce: await issueNonce() }))
-
-  app.post('/auth/verify', { schema: { body: verifyBody }, preHandler: authLimit }, async (req, reply) => {
-    const origin = requestOrigin(req.headers)
-    if (!originOk(origin)) return err(reply, 403, 'bad-origin')
-    const body = req.body as { message: string; signature: string }
-    const address = await verifySiwe(body.message, body.signature as Hex, new URL(origin).host, origin)
-    if (!address) return err(reply, 401, 'invalid-signature')
+  // Sign-in with Google through Privy. The browser sends the access token Privy issued; the server checks
+  // it, finds or creates the user, and issues its own session cookie. No wallet signature is involved.
+  app.post('/auth/privy', { schema: { body: privyBody }, preHandler: authLimit }, async (req, reply) => {
+    if (!privyConfigured()) return err(reply, 503, 'sign-in-unavailable')
+    const { accessToken } = req.body as { accessToken: string }
+    const verified = await verifyPrivyToken(accessToken)
+    if (!verified) return err(reply, 401, 'invalid-token')
+    const user = await upsertPrivyUser(verified.did)
+    let address = user.address
+    if (!address) {
+      // A wallet that was created before the last visit finished linking: pick it up when it is unambiguous.
+      const wallets = await getPrivyWallets(verified.did).catch((error: unknown) => {
+        log.warn('privy wallet lookup failed at sign-in', { error })
+        return null
+      })
+      if (wallets?.embedded.length === 1) {
+        const linked = await attachWallet(user.id, wallets.embedded[0])
+        if ('user' in linked) address = linked.user.address
+      }
+    }
     // A new session id on every sign-in; a pre-login id is never reused.
     await destroySession(sid(req))
-    const value = await createSession(address)
+    const value = await createSession(user.id, (address as `0x${string}` | null) ?? null)
     void reply.header('set-cookie', sessionCookie(value, config.sessionAbsoluteSeconds))
-    return { address }
+    return { ok: true }
   })
 
   // A one-time proof that this page is ours, for the WebSocket handshake (see auth/index.ts).
-  app.post('/ws-ticket', { preHandler: authed }, async (req) => {
-    return { ticket: await issueWsTicket(req.session!.address) }
+  app.post('/ws-ticket', { preHandler: walletRequired }, async (req) => {
+    return { ticket: await issueWsTicket(req.session!.address!) }
   })
 
   app.post('/auth/logout', { preHandler: authed }, async (req, reply) => {
     await destroySession(sid(req))
-    closeSocketFor(req.session!.address)
+    if (req.session!.address) closeSocketFor(req.session!.address)
     void reply.header('set-cookie', sessionCookie('', 0))
     return { ok: true }
   })
@@ -230,7 +263,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   // ---- me and profile (callee onboarding, spec step 0) ----
   app.get('/me', { preHandler: authed }, async (req) => {
     const user = await getUserById(req.session!.userId)
-    const ready = config.escrowAddress && config.settlerAddress ? await calleeReady(user!.address, { maxAgeMs: 3_000 }).catch(() => null) : null
+    const ready = config.escrowAddress && config.settlerAddress && user!.address ? await calleeReady(user!.address, { maxAgeMs: 3_000 }).catch(() => null) : null
     return {
       user,
       settlerReady: ready,
@@ -247,7 +280,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   })
 
   app.put('/me/profile', { schema: { body: profileBody }, preHandler: authed }, async (req, reply) => {
-    const body = req.body as { handle?: string | null; ratePerSecond?: string | null; available?: boolean }
+    const body = req.body as { ratePerSecond?: string | null; available?: boolean }
     const me = (await getUserById(req.session!.userId))!
     if (body.ratePerSecond) {
       const rate = BigInt(body.ratePerSecond)
@@ -257,14 +290,66 @@ export async function buildApp(): Promise<FastifyInstance> {
       }
     }
     if (body.available === true) {
-      const handle = body.handle !== undefined ? body.handle : me.handle
       const rate = body.ratePerSecond !== undefined ? body.ratePerSecond : me.ratePerSecond
-      if (!handle || !rate) return err(reply, 409, 'profile-incomplete')
+      if (!me.handle || !rate) return err(reply, 409, 'profile-incomplete')
+      if (!me.address) return err(reply, 409, 'wallet-required')
       if (!(await calleeReady(me.address).catch(() => false))) return err(reply, 409, 'settler-not-set')
     }
     const updated = await updateProfile(me.id, body)
-    if (!updated) return err(reply, 409, 'handle-taken')
+    if (!updated) return err(reply, 404, 'not-found')
     return { user: updated }
+  })
+
+  // The username is chosen once. These two routes are the only way to set it.
+  app.get(
+    '/usernames/:name',
+    {
+      preHandler: authed,
+      schema: {
+        params: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['name'],
+          properties: { name: { type: 'string', pattern: '^[a-zA-Z0-9_]{1,40}$' } },
+        },
+      },
+    },
+    async (req, reply) => {
+      if (await rateLimited('username-check', req.session!.userId, 30, config.rateLimits.windowSeconds)) return err(reply, 429, 'rate-limited')
+      const name = (req.params as { name: string }).name.toLowerCase()
+      const problem = usernameProblem(name)
+      if (problem) return { available: false, reason: problem }
+      return (await usernameTaken(name)) ? { available: false, reason: 'username-taken' } : { available: true }
+    },
+  )
+
+  app.put('/me/username', { schema: { body: usernameBody }, preHandler: authed }, async (req, reply) => {
+    if (await rateLimited('username-claim', req.session!.userId, 10, config.rateLimits.windowSeconds)) return err(reply, 429, 'rate-limited')
+    const { username } = req.body as { username: string }
+    const problem = usernameProblem(username)
+    if (problem) return err(reply, 400, problem)
+    const result = await claimUsername(req.session!.userId, username)
+    if ('error' in result) return err(reply, 409, result.error)
+    return { user: result.user }
+  })
+
+  // The wallet comes from Privy, never from the browser's word: it must be one of this user's embedded wallets.
+  app.put('/me/wallet', { schema: { body: walletBody }, preHandler: authed }, async (req, reply) => {
+    if (await rateLimited('wallet-link', req.session!.userId, 10, config.rateLimits.windowSeconds)) return err(reply, 429, 'rate-limited')
+    const { address } = req.body as { address: string }
+    const me = (await getUserById(req.session!.userId))!
+    const did = await didOf(me.id)
+    if (!did) return err(reply, 409, 'wallet-unavailable')
+    const wallets = await getPrivyWallets(did).catch((error: unknown) => {
+      log.warn('privy wallet lookup failed', { error })
+      return null
+    })
+    if (!wallets) return err(reply, 502, 'sign-in-unavailable')
+    if (!wallets.embedded.includes(address.toLowerCase())) return err(reply, 403, 'wallet-not-yours')
+    const result = await attachWallet(me.id, address)
+    if ('error' in result) return err(reply, 409, result.error)
+    await setSessionAddress(sid(req), result.user.address as `0x${string}`)
+    return { user: result.user }
   })
 
   app.get(
@@ -291,7 +376,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   app.get('/turn-credentials', { preHandler: authed }, (req) => turnCredentialsFor(req.session!.userId))
 
   // ---- calls ----
-  app.post('/calls', { schema: { body: createCallBody }, preHandler: authed }, async (req, reply) => {
+  app.post('/calls', { schema: { body: createCallBody }, preHandler: walletRequired }, async (req, reply) => {
     const body = req.body as { payee: string; budget: string; ratePerSecond?: string }
     // Per-account limit on call creation, counted before any other work (spec 8.10).
     if (await rateLimited('calls', req.session!.userId, config.rateLimits.callsPerUser, config.rateLimits.windowSeconds)) {
@@ -299,8 +384,9 @@ export async function buildApp(): Promise<FastifyInstance> {
     }
     if (!config.escrowAddress) return err(reply, 503, 'escrow-not-deployed')
     const payer = (await getUserById(req.session!.userId))!
+    if (!payer.address) return err(reply, 409, 'wallet-required')
     const payee = await getUserByHandle(body.payee)
-    if (!payee || !payee.available || !payee.ratePerSecond) return err(reply, 404, 'callee-unavailable')
+    if (!payee || !payee.available || !payee.ratePerSecond || !payee.address) return err(reply, 404, 'callee-unavailable')
     if (payee.id === payer.id) return err(reply, 400, 'cannot-call-self')
     // Cheap early answer; the atomic check (SET NX) below is the one that actually enforces R10.
     if ((await kv().exists(`lock:payer:${payer.address}`)) === 1) return err(reply, 409, 'already-in-call')
@@ -376,10 +462,10 @@ export async function buildApp(): Promise<FastifyInstance> {
     }
   })
 
-  app.post('/calls/:id/lock', { schema: { body: lockBody, params: uuidParams }, preHandler: authed }, async (req, reply) => {
+  app.post('/calls/:id/lock', { schema: { body: lockBody, params: uuidParams }, preHandler: walletRequired }, async (req, reply) => {
     const { id } = req.params as { id: string }
     const body = req.body as { txHash: string }
-    const result = await submitLock(req.session!.address, id, body.txHash as Hex)
+    const result = await submitLock(req.session!.address!, id, body.txHash as Hex)
     if (!result.ok) return err(reply, result.code === 'not-found' ? 404 : 409, result.code ?? 'invalid-state')
     return { state: 'AWAITING_LOCK' }
   })

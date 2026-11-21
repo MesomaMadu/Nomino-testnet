@@ -15,12 +15,13 @@ import './console-capture'
 
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { WagmiProvider } from 'wagmi'
+import { PrivyProvider } from '@privy-io/react-auth'
+import { WagmiProvider } from '@privy-io/wagmi'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { ConnectKitProvider } from 'connectkit'
 import { Toaster } from 'sonner'
 import { config } from './config'
 import App from './App'
+import { PRIVY_APP_ID, privyConfig } from './lib/privy'
 import { installShareSync } from './lib/share'
 import './index.css'
 
@@ -69,17 +70,35 @@ const StudioWatermark = () => (
 
 installShareSync()
 
+// Where this page runs, and which sites frame it: Privy only loads when all of them are in its allowed origins.
+console.info('[app] origin', window.location.origin, 'framed by', Array.from(window.location.ancestorOrigins ?? []))
+
+// Installable app: the service worker only runs in the production build, so development never serves stale files.
+if ('serviceWorker' in navigator && import.meta.env.PROD) {
+  window.addEventListener('load', () => void navigator.serviceWorker.register('/sw.js').catch(() => undefined))
+}
+
+// Providers in the order Privy requires: Privy, then the query client, then wagmi.
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <WagmiProvider config={config}>
-      <QueryClientProvider client={queryClient}>
-        <ConnectKitProvider>
-          <App />
-          <StudioWatermark />
-          <Toaster position="top-center" />
-        </ConnectKitProvider>
-      </QueryClientProvider>
-    </WagmiProvider>
+    {PRIVY_APP_ID ? (
+      <PrivyProvider appId={PRIVY_APP_ID} config={privyConfig}>
+        <QueryClientProvider client={queryClient}>
+          <WagmiProvider config={config}>
+            <App />
+            <StudioWatermark />
+            <Toaster position="top-center" />
+          </WagmiProvider>
+        </QueryClientProvider>
+      </PrivyProvider>
+    ) : (
+      <main style={{ maxWidth: 420, margin: '15vh auto', padding: 24, fontFamily: 'system-ui, sans-serif' }}>
+        <h1 style={{ fontSize: 22 }}>Sign-in is not set up</h1>
+        <p style={{ color: '#555' }}>
+          Add <code>VITE_PRIVY_APP_ID</code> to <code>.env</code> and restart the web server.
+        </p>
+      </main>
+    )}
   </StrictMode>,
 )
 

@@ -5,7 +5,7 @@ import { config } from '../config.ts'
 import { clientMessage, type ClientMessage } from '../../../../packages/shared/src/schemas.ts'
 import * as calls from './calls.ts'
 import { lives, peers, send, type Live, type Peer } from './rooms.ts'
-import type { Session } from '../auth/index.ts'
+import type { WalletSession } from '../auth/index.ts'
 
 /**
  * WebSocket protocol (spec 8.4). Every message is validated against a strict schema (R17)
@@ -69,7 +69,7 @@ async function handle(peer: Peer, msg: ClientMessage) {
   }
 }
 
-export function attach(ws: WebSocket, session: Session) {
+export function attach(ws: WebSocket, session: WalletSession) {
   const address = session.address
   const previous = peers.get(address)
   if (previous) {

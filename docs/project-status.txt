@@ -15,13 +15,13 @@ A web application where two people hold a voice call and the caller pays the cal
 | Escrow smart contract | Built, reviewed, tested (113 tests), **deployed and source-verified on Arc Testnet** |
 | Backend (HTTP API, WebSocket signaling, billing, ledger) | Built and tested |
 | Settlement worker (claim, refund, event indexer, reconciliation, alerts) | Built and tested |
-| Web app (sign in, profile, call, history, onboarding checklist) | Built; sign-in and live connection confirmed working in the Studio preview |
-| Test coverage | Contract: 113 tests. End-to-end diagnostic: 175 checks. Static and environment diagnostic: 152 checks. A load test: 30 concurrent calls |
+| Web app (Google sign-in, usernames, wallet setup, profile, call, history, checklist) | Built. The earlier wallet sign-in was confirmed working in the preview; the new Privy sign-in is built and tested against a local stand-in, but has **not yet been run in a real browser** |
+| Test coverage | Contract: 113 tests. End-to-end diagnostic: 205 checks. Static and environment diagnostic: 173 checks. A load test: 30 concurrent calls |
 | First real paid call | **Not yet run end to end.** The settler wallet is now funded (20 USDC), but no call has ever been created on the running system: no profile has been saved yet and no two-device call test has been done |
 | TURN relay server | Config written, never run (needs a host with a public IP and UDP) |
 | Hosting, TLS, production edge | Config written, never run |
 | Mainnet | Out of scope for version 1. Needs a new specification, a professional audit and legal review |
-| Proposed redesign (Google login via Privy, usernames, in-app wallets) | Discussed and scoped. **Not started** |
+| Google sign-in through Privy, unique usernames, one-page wallet setup (create or import), installable app | **Built on 21 November** (smart wallets shown as "coming later"). Needs its first real-browser run and four Privy dashboard settings (section 12.4) |
 
 ---
 
@@ -170,8 +170,10 @@ Two deliberate differences from the specified layout: the web app stays in the r
 
 | Method and path | Purpose |
 |---|---|
-| `POST /auth/nonce` | Single-use sign-in nonce (5-minute lifetime, 128 bits or more) |
-| `POST /auth/verify` | Verify the signed sign-in message, create a session |
+| `POST /auth/privy` | **Changed from wallet sign-in:** verify the Privy access token (Google sign-in), create a session |
+| `GET /usernames/:name` | **Added:** is this username free? |
+| `PUT /me/username` | **Added:** choose the username (once) |
+| `PUT /me/wallet` | **Added:** link the user's Privy wallet (checked with Privy, once) |
 | `POST /auth/logout` | Destroy the session and close its live connection |
 | `GET /me` | Current user, whether the settler is registered, and platform info (escrow, settler, chain id, block length) |
 | `PUT /me/profile` | Handle, rate, availability |
@@ -184,7 +186,8 @@ Two deliberate differences from the specified layout: the web app stays in the r
 | `POST /ws-ticket` | **Extra, not in the specification:** a one-time ticket for the WebSocket handshake (see section 8.2) |
 
 ### 5.2 Sign-in and sessions
-- Sign-In with Ethereum: the server checks the domain, URI, chain id, the single-use nonce and the time window, then verifies the signature (regular key-pair wallets only in version 1).
+- Google sign-in through Privy (replaced the wallet-signature sign-in on 21 November). The browser sends Privy's access token; the server verifies it locally (ES256, issuer, audience = the app id, expiry) against the key Privy publishes for the app. The wallet address is never taken from the browser: the server asks Privy which embedded wallets the user holds and links one, once. External and smart wallets cannot pay in version 1.
+- Users are identified by their Privy id. The username (stored lowercase, 3 to 20 letters, digits or underscores, reserved and look-alike names refused, chosen once) is checked by a unique database column so two simultaneous claims cannot both win. Calling, the socket ticket and the live connection all need a wallet.
 - Opaque server-side sessions stored in Redis under a hash of the id. A new session id is issued at every sign-in and the old one is destroyed.
 - Cookie `__Host-sid`: HttpOnly, Secure, `SameSite=Strict`, path `/`, no Domain.
 - Sessions expire after 30 minutes idle and 12 hours absolute. Sign-out and absolute expiry close the live connection.
@@ -238,8 +241,8 @@ viem's built-in Arc Testnet definition was checked against the specification (id
 ## 7. The web app
 
 ### 7.1 Screens and components
-- **Wallet card:** connect, network check and switch, the USDC balance (only the 6-decimal view, never the raw 18-decimal native value), and the Arc Testnet details to add manually.
-- **Sign-in card:** the readable sign-in message.
+- **Onboarding page (three steps):** Continue with Google, choose a username (live availability check), then create a new wallet, import one (private key pasted into a password field and handed to Privy only), or a smart wallet marked "coming later".
+- **Wallet card:** your address, the USDC balance (only the 6-decimal view, never the raw 18-decimal native value), network switch if needed, "Export my key", and the Arc Testnet details.
 - **Onboarding checklist:** six caller steps and four callee steps, with a link to the test-USDC faucet.
 - **Profile card (callee):** handle, rate (with the price per second and per minute in USDC), registering the settler (with a plain explanation of what that allows), and availability.
 - **Call card:** look up a callee, enter a budget, read and accept the billing note, optionally hide your IP address (relay only). During a call it shows a live meter (time, amount owed, budget left), connection state, a "waiting for payment authorisation" indicator, mute, and a hang-up or cancel control on screen in every phase.
@@ -249,7 +252,7 @@ viem's built-in Arc Testnet definition was checked against the specification (id
 
 ### 7.2 Behaviour worth knowing
 - Approvals are always for the exact budget, never unlimited.
-- Payment signing uses the wallet's typed-data prompt (readable fields). Plain message signing is used only for sign-in.
+- Payment signing uses typed data and is silent (no popup every block). Transactions (approval, lock, registering the settler, reclaim) keep Privy's confirmation screen. No plain message is signed anywhere.
 - The call flow ignores stale attempts, never leaves a second microphone stream open, and guards against a double click on Answer.
 - The live connection reconnects automatically; it asks for a one-time ticket first (section 8.2). If the session has ended it stops retrying and returns to sign-in.
 
@@ -278,8 +281,8 @@ A startup race when two processes created the tables at once; an error masked by
 | Check | Result |
 |---|---|
 | Contract tests (`arc-forge test --network arc`) | 113 pass |
-| Diagnostic 1: end-to-end on a local Arc-compatible chain | 175 of 175 checks pass |
-| Diagnostic 2: static, specification and environment audit | 152 of 152 checks pass |
+| Diagnostic 1: end-to-end on a local Arc-compatible chain | 205 of 205 checks pass |
+| Diagnostic 2: static, specification and environment audit | 173 of 173 checks pass |
 | Load test: 30 concurrent calls, 1-second blocks | 300 vouchers paid, 0 rejected, all calls settled |
 | Voucher latency (request to accepted), local | mean about 76 ms |
 | Database voucher writes, local, 20 connections | roughly 5,700 to 9,300 writes per second (the specification's example target is 200) |
@@ -300,7 +303,7 @@ A startup race when two processes created the tables at once; an error masked by
 | Job id `settle:{sessionId}` | `settle-{sessionId}` | BullMQ does not allow a colon in custom ids |
 | Contract tests under Arc Foundry | Done (113 pass) | |
 | Repository layout with `apps/web` and `packages/contracts` | Web app in root `src/`, contract in `contracts/` | Preview and tooling constraints |
-| Endpoint table in section 8.3 | One extra endpoint, `POST /ws-ticket` | The preview edge strips the handshake headers |
+| Endpoint table in section 8.3 | `POST /ws-ticket` added (the preview edge strips handshake headers); sign-in changed to `POST /auth/privy` with `GET /usernames/:name`, `PUT /me/username` and `PUT /me/wallet` added, `/auth/nonce` and `/auth/verify` removed | Your 15 November decision: Google sign-in through Privy |
 | Origin check on every state-changing request | The same, plus a same-origin fetch-metadata fallback behind the edge | The edge drops `Origin` |
 | Next tick scheduled after each valid voucher | Ticks on a fixed schedule from connection time | The specification text was internally inconsistent with the 2-miss tolerance; this was flagged and chosen |
 | Transitions listed in the diagram | A few extra legal moves (for example, CREATED to FAILED on a server restart) | Needed for restarts and timeouts |
@@ -352,15 +355,19 @@ A startup race when two processes created the tables at once; an error masked by
 - **Budget presentation.** Show the budget as minutes at the callee's rate, and state clearly that only used time is paid. An "extend call" feature would need a second locked session, since the contract has no top-up.
 - **Per-callee payout address** if callees should be paid somewhere other than their sign-in wallet.
 
-### 12.4 Proposed redesign (discussed, not started)
-Replace wallet sign-in with **Google sign-in through Privy**, unique **usernames** chosen by users (case-insensitive, reserved names blocked, no impersonation), and a **single onboarding page** where users **create, import, or create a smart wallet**. In-app (embedded) wallets would sign payments silently, solving the 5-second prompt problem. The first two wallet options leave the key with the user (with export), and a smart wallet is proposed for a later phase because its signatures cannot be checked locally and it needs chain support that is unconfirmed on Arc.
-- Scope: about 20 files across the web app, the server sign-in and users code, the schema, and both diagnostics.
-- Needs from you: a Privy app (app id and secret in `.env`, Google enabled, the preview host allowed as an origin).
-- Risks: it replaces the specified wallet sign-in; new dependencies; the nested-frame behaviour inside the Studio preview is untested; the mainnet custody question remains.
-- Wallet options compared (from the discussion): Privy embedded wallets can sign silently and the user can export the key; Circle user-controlled wallets need a PIN for every signature (worse than today for 5-second blocks); Circle developer-controlled wallets let the server sign with no prompts but make the platform a custodian. A mixed "Privy login with Circle wallets" would therefore mean developer-controlled wallets (platform custody). The earlier hybrid idea (platform keys, or connect or import a wallet) was refined by you into Privy create, import or smart wallet, with full custody for the first two.
-- Privy items still to confirm in the plan: whether wallet import and smart wallets work on Arc Testnet, whether the nested frame works inside the Studio preview, and that signing must not require MFA (MFA is for export and large transfers only).
-- A different, larger option raised earlier: Circle Gateway nanopayments (gasless payments down to $0.000001). It would replace the per-call lock and settlement gas, but it is a redesign and you ruled it out for version 1.
-- **Packaging question still open:** an installable web app (works from this codebase; incoming calls ring only while the app is open) or a native mobile app (a separate project that cannot run in the preview).
+### 12.4 Privy sign-in, usernames and wallets (built on 21 November, not yet proven in a browser)
+What now exists: Google sign-in through Privy, unique usernames chosen once, a one-page setup where the user creates or imports a wallet (a smart wallet is shown as "coming later"), silent payment signing, an installable web app (manifest, icons and a pass-through service worker that only runs in a production build), Privy domains in the production security policy, and about 45 new automated checks (token rules, usernames including a simultaneous-claim race, wallet linking rules, Privy being down).
+
+What is still open:
+- **Privy dashboard settings (yours):** as read from the public app configuration on 21 November, Google login still showed as off, the allowed-domains list was empty, "Enforce wallet UIs" was on (this forces a confirmation popup on every signature and breaks silent payment signing), and the embedded wallet mode read "user-controlled-server-wallets-only". Please re-check these after saving: Google on, both site addresses allowed, Enforce wallet UIs off, and wallets creatable from the app by the user (Ethereum, EOA). Email and external wallet logins are also on and can be switched off for a Google-only flow.
+- **The first real-browser run.** The build sandbox has no browser, so Google login, `createWallet`, `importWallet`, Privy's confirmation screens and silent signing have only been type-checked and exercised against a local stand-in for Privy.
+- **Import and private keys.** Privy's import takes the key from our page (typed into a password field) and passes it on; the key is never sent to our server, but it does pass through the page. A fresh wallet is safer.
+- **Smart wallets:** need chain support confirmed on Arc and a server-side signature check that does not call the chain on every block.
+- **The Studio preview:** Privy uses an embedded frame for key handling; it may not work inside the preview's own frame.
+- **Wallet class:** external and smart wallets cannot be the payer in version 1; only a wallet created or imported in Privy can.
+- **Packaging:** an installable web app was built. A native mobile app would be a separate project; incoming calls still ring only while the app is open.
+- Wallet options compared (from the discussion): Privy embedded wallets can sign silently and the user can export the key; Circle user-controlled wallets need a PIN for every signature; Circle developer-controlled wallets let the server sign with no prompts but make the platform a custodian.
+- A different, larger option raised earlier: Circle Gateway nanopayments (gasless payments down to $0.000001). It would replace the per-call lock and settlement gas, but it is a redesign, and you ruled it out for version 1.
 
 ### 12.5 Before any mainnet use (not in scope for version 1)
 - A professional contract audit (the contract is immutable and not audited).
@@ -437,7 +444,8 @@ Required for the server: `DATABASE_URL`, `REDIS_URL`, `VITE_CALL_ESCROW_ADDRESS`
 | 6 Nov | The specification parts arrived over several turns and were implemented in order: contract design, voucher format, flow and backend, API and states, settlement and operations, relay and onboarding, test plan. |
 | 12 Nov | "Deploy": the escrow was deployed to Arc Testnet and source-verified. |
 | 13 Nov | Rate example corrected: callees can price at 0.00005 USDC a second (50 units). |
-| 15 Nov | Proposed redesign: Google sign-in through Privy, unique usernames, an onboarding page with create, import or smart wallet, all in one place, delivered as an application. Scoped but not started; waiting for a plan. |
+| 15 Nov | Proposed redesign: Google sign-in through Privy, unique usernames, an onboarding page with create, import or smart wallet, all in one place, delivered as an application. |
+| 21 Nov | "Do the rest": the Privy redesign was built (Google sign-in, usernames, create or import wallet, silent payment signing, installable app). The wallet sign-in was removed. |
 
 ### 15.2 Specification coverage
 - **Received:** parts 1 to 8, covering sections 0 to 15 (scope, Arc facts, the 24 absolute rules, architecture, contract, vouchers, flow, backend, WebRTC and TURN, frontend, threat model, prerequisites, test plan, change log, open items). **Never received:** section 16 (the source list, including the full TURN security guide). Section 9's text arrived in a later upload after first coming through empty.

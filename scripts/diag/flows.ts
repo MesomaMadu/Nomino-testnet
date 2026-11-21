@@ -34,7 +34,9 @@ export async function makeCallee(handle: string, rate: bigint): Promise<Client> 
   await fund(c.address, 0n)
   await c.login()
   await c.connect()
-  const saved = await c.api('PUT', '/me/profile', { handle, ratePerSecond: rate.toString() })
+  const named = await c.api('PUT', '/me/username', { username: handle })
+  if (named.status !== 200) throw new Error(`username claim failed: ${named.status}`)
+  const saved = await c.api('PUT', '/me/profile', { ratePerSecond: rate.toString() })
   if (saved.status !== 200) throw new Error(`profile save failed: ${saved.status}`)
   const settlerAddr = (await c.api<{ platform: { settler: string } }>('GET', '/me')).body.platform.settler
   await mine(await c.wallet.writeContract({ address: escrow, abi: escrowAbi, functionName: 'setSettler', args: [settlerAddr as Address] }))

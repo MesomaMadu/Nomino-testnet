@@ -4,47 +4,20 @@
  * same server, worker, database and chain.
  */
 import { createHmac } from 'node:crypto'
-import { createSiweMessage } from 'viem/siwe'
-import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
-import { BASE, Client, ORIGIN, db, kv, sleep, usdcBalance } from './harness.ts'
+import { BASE, Client, ORIGIN, db, kv, privy, sleep, usdcBalance } from './harness.ts'
 import { answerAndConnect, check, makeCallee, makePayer, payBlocks, placeCall, signVoucher, units, waitSettled } from './flows.ts'
 
 const BLOCK = 100_000n // alice: 50_000 units/s x 2 s blocks
 const ZERO_ID = '00000000-0000-0000-0000-000000000000'
 
-interface SiweOverrides {
-  domain?: string
-  uri?: string
-  chainId?: number
-  issuedAt?: Date
-  expirationTime?: Date | null
-  signer?: ReturnType<typeof privateKeyToAccount>
-  reuseNonce?: string
-  version?: '1'
-}
-
-/** Sign-in attempt with one rule broken. Returns the HTTP status and the nonce it used. */
-async function siwe(account: ReturnType<typeof privateKeyToAccount>, o: SiweOverrides = {}, cookie = '') {
-  const nonce =
-    o.reuseNonce ??
-    ((await (await fetch(`${BASE}/auth/nonce`, { method: 'POST', headers: { origin: ORIGIN } })).json()) as { nonce: string }).nonce
-  const message = createSiweMessage({
-    address: account.address,
-    chainId: o.chainId ?? 5042002,
-    domain: o.domain ?? new URL(ORIGIN).host,
-    nonce,
-    uri: o.uri ?? ORIGIN,
-    version: '1',
-    issuedAt: o.issuedAt ?? new Date(),
-    ...(o.expirationTime === null ? {} : { expirationTime: o.expirationTime ?? new Date(Date.now() + 60_000) }),
-  })
-  const signature = await (o.signer ?? account).signMessage({ message })
-  const res = await fetch(`${BASE}/auth/verify`, {
+/** Sign-in with a Privy access token that has one thing wrong. Returns the status and any cookie issued. */
+async function signIn(token: string, cookie = '') {
+  const res = await fetch(`${BASE}/auth/privy`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', origin: ORIGIN, ...(cookie ? { cookie } : {}) },
-    body: JSON.stringify({ message, signature }),
+    body: JSON.stringify({ accessToken: token }),
   })
-  return { status: res.status, nonce, setCookie: res.headers.get('set-cookie') ?? '' }
+  return { status: res.status, setCookie: res.headers.get('set-cookie') ?? '' }
 }
 
 const waitClose = (c: Client, ms: number) =>
@@ -62,13 +35,11 @@ export async function conformance(alice: Client) {
   const get = (path: string) => fetch(`${BASE}${path}`)
   const health = (await (await get('/healthz')).json().catch(() => null)) as { ok?: boolean } | null
   check('liveness is GET /healthz and carries no data', health?.ok === true && Object.keys(health).length === 1)
-  const legacy = await Promise.all(['/health', '/config', '/callees', '/auth/me'].map((p) => get(p)))
+  const legacy = await Promise.all(['/health', '/config', '/callees', '/auth/me', '/auth/nonce', '/auth/verify'].map((p) => get(p)))
   check('endpoints outside the specified table do not exist', legacy.every((r) => r.status === 404))
-  check('nonce is issued by POST only', (await get('/auth/nonce')).status === 404)
+  const oldSignIn = await Promise.all(['/auth/nonce', '/auth/verify'].map((p) => fetch(`${BASE}${p}`, { method: 'POST', headers: { origin: ORIGIN, 'content-type': 'application/json' }, body: '{}' })))
+  check('the wallet sign-in endpoints are gone (404)', oldSignIn.every((r) => r.status === 404))
   check('logout needs a session', (await fetch(`${BASE}/auth/logout`, { method: 'POST', headers: { origin: ORIGIN } })).status === 401)
-
-  const n1 = (await (await fetch(`${BASE}/auth/nonce`, { method: 'POST', headers: { origin: ORIGIN } })).json()) as { nonce: string }
-  check('nonce has at least 128 bits', /^[0-9a-f]{32,}$/.test(n1.nonce))
 
   const allowed = await fetch(`${BASE}/healthz`, { headers: { origin: ORIGIN } })
   check(
@@ -80,28 +51,31 @@ export async function conformance(alice: Client) {
   const preflightBad = await fetch(`${BASE}/me/profile`, { method: 'OPTIONS', headers: { origin: 'https://evil.example', 'access-control-request-method': 'PUT' } })
   const preflightOk = await fetch(`${BASE}/me/profile`, { method: 'OPTIONS', headers: { origin: ORIGIN, 'access-control-request-method': 'PUT' } })
   check('CORS preflight: refused for a foreign origin, answered for the allowed one', preflightBad.status === 403 && preflightOk.status === 204)
-  const textBody = await fetch(`${BASE}/auth/verify`, { method: 'POST', headers: { 'content-type': 'text/plain', origin: ORIGIN }, body: '{}' })
+  const textBody = await fetch(`${BASE}/auth/privy`, { method: 'POST', headers: { 'content-type': 'text/plain', origin: ORIGIN }, body: '{}' })
   check('JSON content type only (text/plain is refused)', textBody.status === 415)
 
-  // ------------------------------------------------------------ sign-in rules
-  const user = privateKeyToAccount(generatePrivateKey())
-  const other = privateKeyToAccount(generatePrivateKey())
-  const bad = async (name: string, o: SiweOverrides) => check(`sign-in refused: ${name}`, (await siwe(user, o)).status === 401)
-  await bad('wrong domain', { domain: 'evil.example' })
-  await bad('URI from another site', { uri: 'https://evil.example' })
-  await bad('wrong chain id', { chainId: 1 })
-  await bad('expired message', { expirationTime: new Date(Date.now() - 1000) })
-  await bad('no expiration time', { expirationTime: null })
-  await bad('issued long ago', { issuedAt: new Date(Date.now() - 20 * 60_000), expirationTime: new Date(Date.now() + 60_000) })
-  await bad('issued in the future', { issuedAt: new Date(Date.now() + 10 * 60_000), expirationTime: new Date(Date.now() + 20 * 60_000) })
-  await bad('signature from a different wallet', { signer: other })
-  const good = await siwe(user)
-  check('sign-in accepted when every rule holds', good.status === 200)
-  check('nonce is single use', (await siwe(user, { reuseNonce: good.nonce })).status === 401)
-  check('unknown nonce is refused', (await siwe(user, { reuseNonce: 'a'.repeat(32) })).status === 401)
+  // ------------------------------------------------------------ sign-in rules (Privy access token)
+  const did = `did:privy:rule${Math.random().toString(36).slice(2, 12)}`
+  const bad = async (name: string, o: Parameters<typeof privy.mint>[1]) =>
+    check(`sign-in refused: ${name}`, (await signIn(await privy.mint(did, o))).status === 401)
+  await bad('token meant for another app (wrong audience)', { aud: 'some-other-app' })
+  await bad('token from another issuer', { iss: 'evil.example' })
+  await bad('expired token', { expiresIn: '-10s' })
+  await bad('signed by a different key', { otherKey: true })
+  await bad('algorithm swap (HS256 signed with the public key text)', { hs256: true })
+  await bad('no subject', { sub: null })
+  await bad('subject that is not a Privy id', { sub: 'someone-else' })
+  check('sign-in refused: not a token at all (400)', (await signIn('not-a-token')).status === 400)
+  check('sign-in refused: a token with a tampered body', (await (async () => {
+    const t = (await privy.mint(did)).split('.')
+    const forged = Buffer.from(JSON.stringify({ iss: 'privy.io', aud: 'diag-app', sub: 'did:privy:someoneelse', exp: Math.floor(Date.now() / 1000) + 3600 })).toString('base64url')
+    return (await signIn(`${t[0]}.${forged}.${t[2]}`)).status
+  })()) === 401)
+  const good = await signIn(await privy.mint(did))
+  check('sign-in accepted when the token is right', good.status === 200)
 
   const cookieA = good.setCookie.split(';')[0]
-  const second = await siwe(user, {}, cookieA)
+  const second = await signIn(await privy.mint(did), cookieA)
   const cookieB = second.setCookie.split(';')[0]
   const me = (cookie: string) => fetch(`${BASE}/me`, { headers: { cookie, origin: ORIGIN } })
   check('a new session id is issued at every sign-in and the old one is destroyed', second.status === 200 && cookieB !== cookieA && (await me(cookieA)).status === 401 && (await me(cookieB)).status === 200)

@@ -8,12 +8,12 @@
 import { spawnSync } from 'node:child_process'
 import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
+import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import pg from 'pg'
 import { Redis } from 'ioredis'
 import WebSocket from 'ws'
 import { hashTypedData, keccak256, parseEventLogs, toHex, type Address, type Hex } from 'viem'
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
-import { createSiweMessage } from 'viem/siwe'
 import { callEscrowAbi } from '../src/abi/callEscrow.ts'
 import {
   GRACE_SECONDS, MAX_BUDGET, MAX_DURATION_SECONDS, MIN_BUDGET, deriveSessionId, voucherTypedData,
@@ -119,7 +119,7 @@ try {
   check('R23: no mainnet address, key or RPC configured in code', mainnet.length === 0, mainnet.join(','))
   const routes = read1('apps/server/src/http/routes.ts')
   const writes = [...routes.matchAll(/app\.(post|put)\(\s*'([^']+)'([^\n]*)/g)]
-  const unschemed = writes.filter((w) => !/schema:/.test(w[3]) && !['/auth/logout', '/auth/nonce', '/ws-ticket'].includes(w[2])).map((w) => w[2])
+  const unschemed = writes.filter((w) => !/schema:/.test(w[3]) && !['/auth/logout', '/ws-ticket'].includes(w[2])).map((w) => w[2])
   check('R17: every route with a body has a strict schema', unschemed.length === 0, unschemed.join(','))
   check('R17: unknown fields rejected, not stripped (removeAdditional false)', /removeAdditional:\s*false/.test(routes))
   const schemas = read1('apps/server/src/http/schemas.ts')
@@ -139,7 +139,9 @@ try {
   const { config: cfgS } = await import('../apps/server/src/config.ts')
   check('8.4: frames capped at 4 KB, ping every 5 s, close after 15 s without a pong', cfgS.maxMessageBytes === 4096 && cfgS.heartbeatMs === 5000 && cfgS.heartbeatTimeoutMs === 15000)
   check('8.6: TICK 5 s, DEADLINE 2 s, MISSED_LIMIT 2, ring timeout 30 s, minimum budget 2 blocks', cfgS.tickSeconds === 5 && cfgS.paymentTimeoutMs === 2000 && cfgS.missedLimit === 2 && cfgS.ringTimeoutMs === 30000 && cfgS.minBudgetBlocks === 2)
-  check('8.3: nonce lifetime is 5 minutes', cfgS.nonceTtlSeconds === 300)
+  const privySrc = strip(read1('apps/server/src/auth/privy.ts'))
+  check('8.3 (changed to Privy): the access token is verified locally as ES256 with issuer, audience and expiry', /algorithms:\s*\['ES256'\]/.test(privySrc) && /issuer:\s*'privy\.io'/.test(privySrc) && /audience:\s*appId/.test(privySrc))
+  check('8.3 (changed to Privy): the wallet address comes from Privy, never from the browser', /getPrivyWallets/.test(strip(read1('apps/server/src/http/routes.ts'))) && /wallet-not-yours/.test(strip(read1('apps/server/src/http/routes.ts'))))
   const { clientMessage, CALL_STATES } = await import('../packages/shared/src/schemas.ts')
   const id = '11111111-1111-1111-1111-111111111111'
   const accepts = [
@@ -306,7 +308,7 @@ try {
   const profile = strip(read1('src/components/ProfileCard.tsx'))
   check('10.3: registering the settler explains what it permits and what the risk is', /stolen/.test(profile) && /closes? the session|close a session early/.test(profile) && /never send your money anywhere else/.test(profile))
   // 10.4
-  check('10.4: only typed data is signed for payments; the only plain message signature is the readable sign-in text', /signTypedDataAsync/.test(useCallSrc) && !/eth_sign|personal_sign/.test(webAll) && webSrc.filter(([, t]) => /signMessage/.test(t)).every(([f]) => f.endsWith('useAuth.ts')))
+  check('10.4: only typed data is signed for payments; no plain message is signed anywhere (sign-in is done by Privy)', /signTypedData\(/.test(useCallSrc) && !/eth_sign|personal_sign|signMessage/.test(webAll))
   check('10.4: approvals use the exact budget, never an unlimited allowance', /args:\s*\[terms\.escrow, budget\]/.test(useCallSrc) && !/maxUint256|MaxUint256|2n \*\* 256n/.test(webAll))
   check('10.4: no raw 18-decimal native value is ever shown (no native balance hooks, no ether or unit helpers)', !/useBalance\(|formatEther|parseEther|formatUnits|parseUnits/.test(webAll))
   const facts = strip(read1('src/components/EscrowFacts.tsx'))
@@ -347,6 +349,35 @@ try {
   // ------------------------------------------------------------ D. database schema against 8.2
   check('a deployment block that is ahead of the chain head (wrong chain or stale setting) is ignored with a warning', /ESCROW_DEPLOY_BLOCK is ahead of the chain head/.test(read1('apps/worker/src/indexer.ts')))
 
+// ------------------------------------------------------------ C6. Privy sign-in, usernames, wallets, installable app
+  console.log('\n-- C6. Privy sign-in, usernames, wallets and the installable app')
+  const authIdx = strip(read1('apps/server/src/auth/index.ts'))
+  const routesC6 = strip(read1('apps/server/src/http/routes.ts'))
+  const usersSrc = strip(read1('apps/server/src/ledger/users.ts'))
+  check('the wallet-signature sign-in (SIWE and nonces) is gone from the server and from the web app', !/siwe|nonce/i.test(authIdx) && !/siwe/i.test(routesC6) && !/siwe|connectkit/i.test(webAll))
+  check('sign-in routes: POST /auth/privy exists, /auth/nonce and /auth/verify do not', /app\.post\('\/auth\/privy'/.test(routesC6) && !/'\/auth\/(nonce|verify)'/.test(routesC6))
+  check('the Privy app secret is server-only: not in any web file and never given a VITE_ prefix', !/PRIVY_APP_SECRET/.test(webAll) && files.filter((f) => /\.(ts|tsx|html)$/.test(f)).every((f) => !/VITE_PRIVY_APP_SECRET/.test(read1(f)) || /diagnostics-static/.test(f)))
+  check('usernames: lowercase letters, digits and underscore only, reserved names blocked, chosen once', /\[a-z0-9_\]\{3,20\}/.test(usersSrc) && /RESERVED/.test(usersSrc) && /where id = \$1 and handle is null/.test(usersSrc))
+  check('usernames are unique at the database (a unique column) so simultaneous claims cannot both win', /handle text unique/.test(read1('apps/server/src/ledger/schema.sql')))
+  check('the wallet is linked once and cannot change (conditional update)', /address is null or address = \$2/.test(usersSrc))
+  check('calling, the socket ticket and the live connection all require a wallet', /walletRequired/.test(routesC6) && (routesC6.match(/preHandler: walletRequired/g) ?? []).length >= 3 && /'wallet'/.test(strip(read1('apps/server/src/index.ts'))))
+  check('username and wallet routes are rate limited per account', /username-claim/.test(routesC6) && /wallet-link/.test(routesC6) && /username-check/.test(routesC6))
+  check('Privy and jose are pinned to exact versions', ['@privy-io/react-auth', '@privy-io/wagmi', 'jose'].every((k) => /^\d+\.\d+\.\d+$/.test(pkg.dependencies[k] ?? '')))
+  const useCallS = strip(read1('src/hooks/useCall.ts'))
+  const privyCfg = strip(read1('src/lib/privy.ts'))
+  check('payments sign silently while transactions keep the Privy confirmation screen', /showWalletUIs:\s*false/.test(useCallS) && /showWalletUIs:\s*true/.test(privyCfg))
+  check('sign-in is Google with an email code as the fallback (Google cannot load in a frame), and wallets are never created automatically', /loginMethods:\s*\['google',\s*'email'\]/.test(privyCfg) && /createOnLogin:\s*'off'/.test(privyCfg))
+  const onb = strip(read1('src/components/OnboardingPage.tsx'))
+  check('onboarding offers create, import, and a smart wallet marked "coming later"', /Create a new wallet/.test(onb) && /Import an existing wallet/.test(onb) && /coming later/.test(onb))
+  check('an imported private key is handed to Privy only: it is never sent to our API', !/api[<(][^)]*(privateKey|key\b)/.test(onb) && /type="password"/.test(onb))
+  check('the Content-Security-Policy allows Privy (frames and connections) and no script from elsewhere', /frame-src[^;]*https:\/\/auth\.privy\.io/.test(caddyTxt) && /connect-src[^;]*https:\/\/auth\.privy\.io/.test(caddyTxt) && /script-src 'self';/.test(caddyTxt))
+  const manifest = JSON.parse(read1('public/manifest.webmanifest')) as { name?: string; start_url?: string; display?: string; icons?: { src: string; sizes: string }[] }
+  check('installable app: manifest with name, start page, standalone display and 192 and 512 icons that exist', Boolean(manifest.name && manifest.start_url && manifest.display === 'standalone') && ['192x192', '512x512'].every((z) => manifest.icons?.some((i) => i.sizes === z && existsSync(`public${i.src}`))))
+  check('installable app: the page links the manifest, and the service worker never touches API or call traffic', /rel="manifest"/.test(read1('index.html')) && existsSync('public/sw.js') && !/caches|cache\.|\/api\//.test(strip(read1('public/sw.js'))))
+  check('the service worker is registered only in the production build (never serves stale files in development)', /import\.meta\.env\.PROD/.test(read1('src/main.tsx')))
+  const envExample = read1('.env.example')
+  check('.env.example lists the Privy names with no values, and is allowed through .gitignore', /^VITE_PRIVY_APP_ID=$/m.test(envExample) && /^PRIVY_APP_SECRET=$/m.test(envExample) && /^!\.env\.example$/m.test(read1('.gitignore')) && /^\.env$/m.test(read1('.gitignore')))
+
 console.log('\n-- D. database schema against spec 8.2')
   const admin = new pg.Client({ connectionString: process.env.DATABASE_URL })
   await admin.connect()
@@ -380,6 +411,7 @@ console.log('\n-- D. database schema against spec 8.2')
   const money = ['budget', 'highest_cumulative', 'rate_per_second']
   check('all token amounts are numeric(78,0)', money.every((n) => col(n)?.numeric_precision === 78 && col(n)?.numeric_scale === 0))
   check('chain_expiry is bigint; voucher signature and session id are bytea', col('chain_expiry')?.data_type === 'bigint' && col('highest_voucher_sig')?.data_type === 'bytea' && col('session_id')?.data_type === 'bytea')
+  check('users.address is empty until the wallet step, and the Privy id is unique', (await cols('users')).find((c) => c.column_name === 'address')?.is_nullable === 'YES' && (await scratch.query<{ indexdef: string }>("select indexdef from pg_indexes where tablename = 'users'")).rows.some((r) => /privy_did/.test(r.indexdef) && /UNIQUE/i.test(r.indexdef)))
   check('required columns are NOT NULL, optional ones nullable', col('state')?.is_nullable === 'NO' && col('payer_id')?.is_nullable === 'NO' && col('session_id')?.is_nullable === 'YES' && col('end_reason')?.is_nullable === 'YES')
   const idx = (await scratch.query<{ indexdef: string }>("select indexdef from pg_indexes where tablename = 'calls'")).rows.map((r) => r.indexdef)
   check('index on calls(payer_id, created_at desc)', idx.some((d) => /payer_id, created_at DESC/.test(d)))
@@ -468,11 +500,19 @@ console.log('\n-- D. database schema against spec 8.2')
   check('API reachable through the dev proxy', health?.status === 200)
   const who = privateKeyToAccount(generatePrivateKey())
   const ORIGIN = 'http://localhost:5173'
-  const { nonce } = (await (await fetch(`${P}/api/auth/nonce`, { method: 'POST', headers: { origin: ORIGIN } })).json()) as { nonce: string }
-  const message = createSiweMessage({ address: who.address, chainId: 5042002, domain: new URL(ORIGIN).host, nonce, uri: ORIGIN, version: '1', issuedAt: new Date(), expirationTime: new Date(Date.now() + 60_000) })
-  const login = await fetch(`${P}/api/auth/verify`, { method: 'POST', headers: { 'content-type': 'application/json', origin: ORIGIN }, body: JSON.stringify({ message, signature: await who.signMessage({ message }) }) })
-  const cookie = login.headers.get('set-cookie')?.split(';')[0] ?? ''
-  check('sign-in works through the proxy', login.status === 200 && cookie.startsWith('__Host-sid='))
+  // Signing in needs a real Google account, so this plants a session for a throwaway user in the dev
+  // database and Redis, exactly as the server would, and removes it again at the end of this section.
+  const devDb = new pg.Client({ connectionString: process.env.DATABASE_URL })
+  await devDb.connect()
+  const fixtureUser = randomUUID()
+  await devDb.query('insert into users (id, address, privy_did) values ($1, $2, $3)', [fixtureUser, who.address.toLowerCase(), `did:privy:diagstatic${fixtureUser.slice(0, 8)}`])
+  const fixtureSid = randomBytes(32).toString('hex')
+  const devRedis = new Redis(process.env.REDIS_URL!)
+  await devRedis.set(`sess:${createHash('sha256').update(fixtureSid).digest('hex')}`, JSON.stringify({ userId: fixtureUser, address: who.address.toLowerCase(), createdAt: Date.now() }), 'EX', 600)
+  const cookie = `__Host-sid=${fixtureSid}`
+  check('a session cookie works through the proxy', (await fetch(`${P}/api/me`, { headers: { cookie } })).status === 200)
+  const badToken = await fetch(`${P}/api/auth/privy`, { method: 'POST', headers: { 'content-type': 'application/json', origin: ORIGIN }, body: JSON.stringify({ accessToken: 'aaaaaaaaaaaa.bbbbbbbbbbbb.cccccccccccc' }) })
+  check('the sign-in endpoint is reachable through the proxy and refuses a bad token (401, or 503 without Privy keys)', badToken.status === 401 || badToken.status === 503)
   const meRes = (await (await fetch(`${P}/api/me`, { headers: { cookie } })).json()) as { platform: { chainId: number; settler: string | null; escrow: string | null; blockSeconds: number } }
   const cfg = meRes.platform
   check('GET /me exposes Arc Testnet chain id, settler address and 5 second blocks', cfg.chainId === 5042002 && /^0x[0-9a-fA-F]{40}$/.test(cfg.settler ?? '') && cfg.blockSeconds === 5)
@@ -498,6 +538,10 @@ console.log('\n-- D. database schema against spec 8.2')
     ws.on('unexpected-response', () => resolve(true))
   })
   check('WebSocket without a session cannot connect through the proxy', noCookie)
+  await devRedis.del(`sess:${createHash('sha256').update(fixtureSid).digest('hex')}`)
+  await devDb.query('delete from users where id = $1', [fixtureUser])
+  await devDb.end()
+  devRedis.disconnect()
 
   const dm = await fetch('http://127.0.0.1:9101/metrics').then((r) => r.text()).catch(() => '')
   const wm = await fetch('http://127.0.0.1:9102/metrics').then((r) => r.text()).catch(() => '')
@@ -520,7 +564,18 @@ console.log('\n-- D. database schema against spec 8.2')
     : []
   const lastHot = Math.max(0, ...lines.filter((l) => l.message.includes('[vite] hot updated')).map((l) => l.timestamp))
   const since = Date.now() - 30 * 60_000
-  const realErrs = lines.filter((l) => l.level === 'error' && l.timestamp > Math.max(since, lastHot + 2000))
+  const afterHot = lines.filter((l) => l.level === 'error' && l.timestamp > Math.max(since, lastHot + 2000))
+  // A tab that loaded Privy's lazily loaded pieces while Vite was re-bundling dependencies logs
+  // "Failed to fetch dynamically imported module". If every such file is served fine now, the fault is the
+  // stale tab (one refresh clears it), not the app.
+  const staleUrls = afterHot.flatMap((l) => (/Failed to fetch dynamically imported module: (\S+)/.exec(l.message)?.[1] ? [/Failed to fetch dynamically imported module: (\S+)/.exec(l.message)![1]] : []))
+  const staleOk: string[] = []
+  for (const u of new Set(staleUrls)) {
+    const local = u.replace(/^https:\/\/[^/]+/, P)
+    if ((await fetch(local).catch(() => null))?.status === 200) staleOk.push(u)
+  }
+  const realErrs = afterHot.filter((l) => !(/Failed to fetch dynamically imported module: (\S+)/.exec(l.message)?.[1] && staleOk.includes(/Failed to fetch dynamically imported module: (\S+)/.exec(l.message)![1])))
+  if (afterHot.length > realErrs.length) console.log(`   (${afterHot.length - realErrs.length} console error(s) are a stale preview tab that loaded files while Vite was re-bundling; they are served fine now. Hard refresh the preview once.)`)
   const hmrErrs = lines.filter((l) => l.level === 'error' && l.timestamp > since && l.timestamp <= lastHot + 2000)
   if (hmrErrs.length) console.log(`   (${hmrErrs.length} console error(s) coincide with hot reloads; refresh the preview once to clear them)`)
   check('no browser console errors after the last hot update', realErrs.length === 0, realErrs.map((e) => e.message.slice(0, 80)).join(' | '))

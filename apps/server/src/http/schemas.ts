@@ -6,14 +6,28 @@
 
 const amount = { type: 'string', pattern: '^[1-9][0-9]{0,77}$' } as const
 
-export const verifyBody = {
+/** The access token Privy issued after Google sign-in: a compact JWT (three base64url parts). */
+export const privyBody = {
   type: 'object',
   additionalProperties: false,
-  required: ['message', 'signature'],
+  required: ['accessToken'],
   properties: {
-    message: { type: 'string', minLength: 1, maxLength: 2048 },
-    signature: { type: 'string', pattern: '^0x[0-9a-fA-F]{130,}$', maxLength: 4096 },
+    accessToken: { type: 'string', pattern: '^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$', minLength: 20, maxLength: 4096 },
   },
+} as const
+
+export const usernameBody = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['username'],
+  properties: { username: { type: 'string', pattern: '^[a-zA-Z0-9_]{3,20}$' } },
+} as const
+
+export const walletBody = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['address'],
+  properties: { address: { type: 'string', pattern: '^0x[0-9a-fA-F]{40}$' } },
 } as const
 
 export const profileBody = {
@@ -21,7 +35,6 @@ export const profileBody = {
   additionalProperties: false,
   minProperties: 1,
   properties: {
-    handle: { anyOf: [{ type: 'string', pattern: '^[a-zA-Z0-9_]{3,20}$' }, { type: 'null' }] },
     ratePerSecond: { anyOf: [amount, { type: 'null' }] },
     available: { type: 'boolean' },
   },

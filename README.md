@@ -6,7 +6,7 @@ Built with [Arc Studio](https://studio.arc.io)
 
 ## Status
 
-Testnet build covering the full call path: a guided checklist for new callers and callees, wallet sign-in, callee onboarding, budget lock in escrow, ringing only after the lock is verified on chain, WebRTC audio, billing in prepaid blocks with signed vouchers, a live meter during the call, and settlement by a background worker. Not built yet: a running TURN relay (a configuration file is included, untested), hosted deployment, and the escrow is not deployed to Arc Testnet.
+Testnet build covering the full call path: Sign-in through Privy (Google, or an email code), unique usernames, a one-page setup where you create or import a wallet, a guided checklist for new callers and callees, callee onboarding, budget lock in escrow, ringing only after the lock is verified on chain, WebRTC audio, billing in prepaid blocks with signed vouchers, a live meter during the call, and settlement by a background worker. The escrow is deployed to Arc Testnet. Smart wallets are marked "coming later". Not built yet: a running TURN relay (a configuration file is included, untested) and hosted deployment. The app can be installed to the home screen from a production build.
 
 ## Layout
 
@@ -21,7 +21,7 @@ Testnet build covering the full call path: a guided checklist for new callers an
 ## Tech stack
 
 - React, Vite, TypeScript, Tailwind CSS
-- wagmi, viem, ConnectKit
+- wagmi, viem, Privy (Google sign-in and embedded wallets)
 - Node.js server (Fastify, ws), BullMQ worker, PostgreSQL, Redis, browser WebRTC for audio
 - Solidity 0.8.28 and Foundry for the escrow contract
 - Arc Testnet (chain ID 5042002), USDC
@@ -57,6 +57,7 @@ bun run load          # load test: many concurrent calls paying every block (LOA
 
 - `DATABASE_URL`, `REDIS_URL`: connections for the server and worker. `POSTGRES_PASSWORD` and `REDIS_PASSWORD` are used by `bun run services:up`.
 - `APP_ORIGINS`: comma-separated list of web origins allowed to sign in and open the call socket, for example `https://app.example.com`. Localhost is always allowed outside production.
+- `VITE_PRIVY_APP_ID`: the Privy app id (public). `PRIVY_APP_SECRET`: the Privy app secret, used only by the server; never give it a `VITE_` prefix. In the Privy dashboard turn on Google, turn off "Enforce wallet UIs", allow embedded Ethereum wallets, and add every site address (for example the preview address and `http://localhost:5173`) under allowed origins.
 - `SERVER_PORT`: port for the call server (default 3001).
 - `VITE_CALL_ESCROW_ADDRESS`: address of the deployed escrow contract. Calls stay switched off until it is set.
 - `SETTLER_ADDRESS`: public address of the platform settler wallet that callees register.

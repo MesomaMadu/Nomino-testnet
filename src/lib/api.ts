@@ -23,7 +23,7 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export interface Me {
-  user: { id: string; address: string; handle: string | null; ratePerSecond: string | null; available: boolean }
+  user: { id: string; address: string | null; handle: string | null; ratePerSecond: string | null; available: boolean }
   settlerReady: boolean | null
   platform: {
     chainId: number
@@ -37,7 +37,14 @@ export interface Me {
 
 /** Current user plus what this deployment offers (escrow, settler, block length). */
 export function useMe(enabled = true) {
-  return useQuery({ queryKey: ['me'], queryFn: () => api<Me>('/me'), refetchInterval: 8000, enabled })
+  return useQuery({
+    queryKey: ['me'],
+    queryFn: () => api<Me>('/me'),
+    refetchInterval: 8000,
+    enabled,
+    // A 401 only means "not signed in": do not keep asking.
+    retry: (count, err) => !(err instanceof ApiError && err.status === 401) && count < 2,
+  })
 }
 
 const MESSAGES: Record<string, string> = {
@@ -51,6 +58,16 @@ const MESSAGES: Record<string, string> = {
   'invalid-budget': 'Budget is outside the allowed range.',
   'budget-too-small': 'The budget must cover at least two billing blocks at this rate.',
   'handle-taken': 'That handle is already taken.',
+  'username-taken': 'That username is already taken.',
+  'username-set': 'Your username is already chosen and cannot be changed.',
+  'invalid-username': 'Use 3 to 20 lowercase letters, numbers or underscores, with no leading or doubled underscore.',
+  'reserved-username': 'That username is reserved. Please pick another.',
+  'wallet-required': 'Create or import a wallet first.',
+  'wallet-not-yours': 'That wallet does not belong to your account.',
+  'wallet-already-set': 'A wallet is already linked to your account.',
+  'wallet-in-use': 'That wallet is linked to another account.',
+  'invalid-token': 'Sign-in could not be verified. Please try again.',
+  'sign-in-unavailable': 'Sign-in is temporarily unavailable.',
   'invalid-rate': 'That rate is not allowed.',
   'profile-incomplete': 'Set a handle and a rate first.',
   'settler-not-set': 'Register the platform settler first (step 2).',

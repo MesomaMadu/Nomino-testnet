@@ -5,6 +5,7 @@ import { useFlag } from '@/lib/flags'
 import { useUsdcBalance } from '@/components/WalletCard'
 
 interface Props {
+  /** The wallet is created and linked to the account. */
   connected: boolean
   onArcTestnet: boolean
   signedIn: boolean
@@ -71,8 +72,8 @@ export function OnboardingCard({ connected, onArcTestnet, signedIn }: Props) {
       <p className="mt-3 text-xs font-semibold uppercase tracking-[0.08em] text-[var(--subtle)]">To call someone</p>
       <ul className="divide-y divide-[var(--border)]">
         <Step done={caller[0]}>Open the site over HTTPS (needed for the microphone).</Step>
-        <Step done={caller[1]}>Connect a wallet on Arc Testnet.</Step>
-        <Step done={caller[2]}>Sign the sign-in message.</Step>
+        <Step done={caller[1]}>Create or import your wallet (it is set to Arc Testnet).</Step>
+        <Step done={caller[2]}>Sign in (Google or email) and choose a username.</Step>
         <Step done={caller[3]}>
           Get testnet USDC from{' '}
           <a className="inline-flex items-center gap-1 underline" href="https://faucet.circle.com" target="_blank" rel="noopener noreferrer">
@@ -87,7 +88,7 @@ export function OnboardingCard({ connected, onArcTestnet, signedIn }: Props) {
       <p className="mt-4 text-xs font-semibold uppercase tracking-[0.08em] text-[var(--subtle)]">To take calls</p>
       <ul className="divide-y divide-[var(--border)]">
         <Step done={callee[0]}>The first four steps above.</Step>
-        <Step done={callee[1]}>Choose a handle and a rate per second.</Step>
+        <Step done={callee[1]}>Set a rate per second (your username is already chosen).</Step>
         <Step done={callee[2]}>Register the settler with one transaction.</Step>
         <Step done={callee[3]}>Switch availability on.</Step>
       </ul>

@@ -54,7 +54,7 @@ export async function operationsAtEnd(ctx: { alice: Client; callId1: string }) {
       h.headers.get('x-content-type-options') === 'nosniff' &&
       h.headers.get('cache-control') === 'no-store',
   )
-  const bad = await fetch(`${BASE}/auth/verify`, { method: 'POST', headers: { 'content-type': 'application/json', origin: ORIGIN }, body: '{bad' })
+  const bad = await fetch(`${BASE}/auth/privy`, { method: 'POST', headers: { 'content-type': 'application/json', origin: ORIGIN }, body: '{bad' })
   const badText = await bad.text()
   check('a malformed request gets a short typed error, no stack trace', bad.status === 400 && !/stack|\bat \w|node_modules|\.ts:/.test(badText) && badText.length < 80, badText)
 

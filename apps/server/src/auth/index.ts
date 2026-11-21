@@ -1,79 +1,37 @@
 import { createHash, randomBytes } from 'node:crypto'
-import { verifyMessage, type Address, type Hex } from 'viem'
-import { parseSiweMessage, validateSiweMessage } from 'viem/siwe'
-import { ARC_TESTNET_CHAIN_ID, config } from '../config.ts'
+import type { Address } from 'viem'
+import { config } from '../config.ts'
 import { kv } from '../db/index.ts'
-import { upsertUser } from '../ledger/users.ts'
 
 /**
- * Sign-In With Ethereum. Nonces are single-use (nonce:{value}); sessions are opaque
- * 256-bit ids kept server-side (sess:{id}). The cookie value is never stored as-is:
- * only its hash is the Redis key, so a Redis read does not hand out working sessions.
+ * Sessions. After Privy has confirmed who the user is, the server issues its own opaque 256-bit
+ * session id (sess:{hash}) in an HttpOnly cookie. The cookie value is never stored as is: only its hash
+ * is the Redis key, so a Redis read does not hand out working sessions.
  */
 
 export interface Session {
   userId: string
-  address: Address
+  /** Null until the user has created or imported a wallet. Calling needs one. */
+  address: Address | null
   /** Wall-clock sign-in time in ms: the absolute lifetime counts from here. */
   createdAt: number
 }
 
+/** A session that has a wallet: what the live connection and calls require. */
+export type WalletSession = Session & { address: Address }
+
 const sha256 = (value: string) => createHash('sha256').update(value).digest('hex')
+const SID = /^[0-9a-f]{64}$/
 
-export async function issueNonce(): Promise<string> {
-  const nonce = randomBytes(16).toString('hex')
-  await kv().set(`nonce:${nonce}`, '1', 'EX', config.nonceTtlSeconds)
-  return nonce
-}
-
-/** Single use: GETDEL removes the nonce in the same step that checks it. */
-async function consumeNonce(nonce: string): Promise<boolean> {
-  return (await kv().getdel(`nonce:${nonce}`)) !== null
-}
-
-/**
- * EIP-4361 checks (spec 8.3): domain, URI, chain id, time window and nonce, then the signature.
- * v1 accepts plain wallets (EOA) only, so verification is local and needs no network call.
- */
-export async function verifySiwe(
-  message: string,
-  signature: Hex,
-  expectedDomain: string,
-  expectedOrigin: string,
-): Promise<Address | null> {
-  const parsed = parseSiweMessage(message)
-  if (!parsed.address || !parsed.nonce || !parsed.chainId || !parsed.uri || !parsed.issuedAt) return null
-  if (parsed.version !== '1') return null
-  if (parsed.chainId !== ARC_TESTNET_CHAIN_ID) return null
-  if (!parsed.expirationTime) return null
-  if (!validateSiweMessage({ message: parsed, domain: expectedDomain, address: parsed.address })) return null
-  // The URI must be the site the request came from, not merely any allowed site.
-  let uriOrigin: string
-  try {
-    uriOrigin = new URL(parsed.uri).origin
-  } catch {
-    return null
-  }
-  if (uriOrigin !== expectedOrigin) return null
-  // Issued-at must be recent and not in the future (clock skew allowance: 60 s).
-  const issued = parsed.issuedAt.getTime()
-  if (issued > Date.now() + 60_000 || Date.now() - issued > config.nonceTtlSeconds * 1000) return null
-  if (!(await consumeNonce(parsed.nonce))) return null
-
-  const ok = await verifyMessage({ address: parsed.address, message, signature }).catch(() => false)
-  return ok ? (parsed.address.toLowerCase() as Address) : null
-}
-
-export async function createSession(address: Address): Promise<string> {
-  const user = await upsertUser(address)
+export async function createSession(userId: string, address: Address | null): Promise<string> {
   const sid = randomBytes(32).toString('hex')
-  const value: Session = { userId: user.id, address, createdAt: Date.now() }
+  const value: Session = { userId, address, createdAt: Date.now() }
   await kv().set(`sess:${sha256(sid)}`, JSON.stringify(value), 'EX', config.sessionIdleSeconds)
   return sid
 }
 
 export async function getSession(sid: string | undefined): Promise<Session | null> {
-  if (!sid || !/^[0-9a-f]{64}$/.test(sid)) return null
+  if (!sid || !SID.test(sid)) return null
   const redisKey = `sess:${sha256(sid)}`
   const raw = await kv().get(redisKey)
   if (!raw) return null
@@ -88,8 +46,19 @@ export async function getSession(sid: string | undefined): Promise<Session | nul
   return session
 }
 
+/** Records the wallet on a live session without changing its lifetime. */
+export async function setSessionAddress(sid: string | undefined, address: Address): Promise<boolean> {
+  if (!sid || !SID.test(sid)) return false
+  const redisKey = `sess:${sha256(sid)}`
+  const raw = await kv().get(redisKey)
+  if (!raw) return false
+  const session = JSON.parse(raw) as Session
+  await kv().set(redisKey, JSON.stringify({ ...session, address }), 'KEEPTTL')
+  return true
+}
+
 export async function destroySession(sid: string | undefined) {
-  if (sid && /^[0-9a-f]{64}$/.test(sid)) await kv().del(`sess:${sha256(sid)}`)
+  if (sid && SID.test(sid)) await kv().del(`sess:${sha256(sid)}`)
 }
 
 /**

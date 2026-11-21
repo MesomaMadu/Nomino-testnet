@@ -6,6 +6,8 @@ Each row names the defence in the code and the diagnostic check that exercises i
 | Threat | Defence in the code | Evidence |
 |---|---|---|
 | Eavesdropping, man-in-the-middle | TLS at the edge, HSTS on every response, WebRTC media encryption | diag: HSTS on every response. static: Caddyfile HSTS and automatic certificates. TLS itself needs the hosted stage. |
+| Forged or stolen sign-in (Privy access token) | Token verified locally: ES256 only, issuer, audience = the app id, expiry; refused: wrong audience, wrong issuer, expired, wrong key, algorithm swap, tampered body; the wallet comes from Privy, never from the browser | diag: token rules and wallet-linking rules (`scripts/diag/conformance.ts`, `identity.ts`); static: Privy checks |
+| Username impersonation | Lowercase ASCII only (no look-alike letters), reserved names and prefixes blocked, names that look like addresses blocked, one name per account, unique at the database | diag: username rules and an eight-way simultaneous claim |
 | Session theft, cross-site requests | `__Host-sid` cookie, SameSite=Strict, Origin check on every non-GET, CSP | diag: cookie attributes, foreign origin refused, CORS and preflight. static: CSP in the edge config. |
 | Cross-site WebSocket hijacking | Origin and session checked before the upgrade | diag: upgrade without session refused. static: handleUpgrade after authentication. |
 | Replayed vouchers | Typed-data domain, session id, cumulative amount, contract rejects `cumulative <= claimed` | diag: replay refused and pays nothing. static: contract tests (86). |

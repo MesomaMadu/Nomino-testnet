@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useAccount, usePublicClient, useSignTypedData, useWriteContract } from 'wagmi'
-import { erc20Abi, type Address, type Hex } from 'viem'
+import { useAccount, usePublicClient, useWriteContract } from 'wagmi'
+import { useSignTypedData } from '@privy-io/react-auth'
+import { erc20Abi, getTypesForEIP712Domain, type Address, type Hex } from 'viem'
 import { callEscrowAbi } from '@/abi/callEscrow'
 import { api, apiMessage, ApiError } from '@/lib/api'
 import { CHAIN_ID, USDC_ADDRESS, deriveSessionId, voucherTypedData } from '@/lib/escrow'
@@ -124,7 +125,7 @@ export function useCall(enabled: boolean, onSessionEnded?: () => void) {
   const { address } = useAccount()
   const publicClient = usePublicClient({ chainId: CHAIN_ID })
   const { writeContractAsync } = useWriteContract()
-  const { signTypedDataAsync } = useSignTypedData()
+  const { signTypedData } = useSignTypedData()
 
   const [state, setState] = useState<CallState>(INITIAL)
   /** Optional relay-only mode: peers never see each other's IP address (needs a relay server). */
@@ -313,7 +314,21 @@ export function useCall(enabled: boolean, onSessionEnded?: () => void) {
         setState((s) => ({ ...s, awaitingSignature: true }))
         try {
           const sessionId = deriveSessionId(address, terms.salt)
-          const sig = await signTypedDataAsync(voucherTypedData(terms.escrow, sessionId, BigInt(msg.due)))
+          // Payments sign without a confirmation screen (the amount was already checked above and only
+          // ever equals rate x block x number). Transactions keep Privy's screen.
+          const typed = voucherTypedData(terms.escrow, sessionId, BigInt(msg.due))
+          const { signature: sig } = await signTypedData(
+            {
+              domain: typed.domain,
+              types: {
+                EIP712Domain: [...getTypesForEIP712Domain({ domain: typed.domain })],
+                Voucher: [...typed.types.Voucher],
+              },
+              primaryType: typed.primaryType,
+              message: { sessionId: typed.message.sessionId, cumulativeAmount: msg.due },
+            },
+            { address, uiOptions: { showWalletUIs: false } },
+          )
           send({ t: 'voucher', callId: msg.callId, seq: msg.seq, cumulative: msg.due, sig })
         } catch {
           send({ t: 'call.end', callId: msg.callId })

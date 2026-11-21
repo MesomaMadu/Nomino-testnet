@@ -3,13 +3,19 @@
 
 create table if not exists users (
   id uuid primary key,
-  address text unique not null,
+  address text unique,                      -- set once the wallet exists (Privy sign-in)
   handle text unique,
   rate_per_second numeric(78,0),
   available boolean not null default false,
   created_at timestamptz not null default now(),
   constraint users_address_lower check (address = lower(address))
 );
+
+-- Privy sign-in: a user is identified by their Privy id; the wallet address is attached when the
+-- wallet step is done. Older rows (wallet sign-in) keep working. Safe to run repeatedly.
+alter table users add column if not exists privy_did text;
+create unique index if not exists users_privy_did_key on users (privy_did) where privy_did is not null;
+alter table users alter column address drop not null;
 
 create table if not exists calls (
   id uuid primary key,

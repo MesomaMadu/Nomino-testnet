@@ -1,95 +1,83 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { useAccount, useDisconnect, useSignMessage } from 'wagmi'
-import { createSiweMessage } from 'viem/siwe'
-import { CHAIN_ID } from '@/lib/escrow'
-import { api } from '@/lib/api'
+import { usePrivy } from '@privy-io/react-auth'
+import { ApiError, api, useMe } from '@/lib/api'
 
-/** Sign-In With Ethereum against the calls server. The session lives in an HttpOnly cookie. */
+/**
+ * Sign-in with Google through Privy. Privy proves who the user is; the server turns that proof into
+ * its own session cookie (HttpOnly). The page needs both: a live Privy session (it holds the wallet
+ * that signs payments) and a live server session.
+ */
 
-type Status = 'loading' | 'signed-out' | 'signing' | 'signed-in'
+export type AuthStatus = 'loading' | 'signed-out' | 'signing' | 'signed-in'
+/** What the user still has to do before they can call. */
+export type AuthNeeds = 'username' | 'wallet' | null
 
 export function useAuth() {
-  const { address, isConnected } = useAccount()
-  const { disconnect } = useDisconnect()
+  const { ready, authenticated, login, logout, getAccessToken, user: privyUser } = usePrivy()
   const queryClient = useQueryClient()
-  const { signMessageAsync } = useSignMessage()
-  const [sessionAddress, setSessionAddress] = useState<string | null>(null)
-  const [status, setStatus] = useState<Status>('loading')
+  const me = useMe(true)
+  const [working, setWorking] = useState(false)
+  const [failed, setFailed] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const exchanging = useRef(false)
 
+  const serverSignedIn = Boolean(me.data)
+
+  // Once Privy says the user is signed in, trade its token for a server session.
   useEffect(() => {
-    let cancelled = false
-    // GET /me answers 401 without a session, which simply means "signed out".
-    api<{ user: { address: string } }>('/me')
-      .then((r) => {
-        if (cancelled) return
-        setSessionAddress(r.user.address)
-        setStatus('signed-in')
-      })
-      .catch(() => {
-        if (!cancelled) setStatus('signed-out')
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [])
+    if (!ready || !authenticated || serverSignedIn || me.isLoading || exchanging.current || failed) return
+    exchanging.current = true
+    setWorking(true)
+    void (async () => {
+      try {
+        const token = await getAccessToken()
+        if (!token) throw new Error('no-token')
+        await api('/auth/privy', { method: 'POST', body: JSON.stringify({ accessToken: token }) })
+        await queryClient.invalidateQueries({ queryKey: ['me'] })
+      } catch (err) {
+        setFailed(true)
+        setError(err instanceof ApiError && err.status === 503 ? 'Sign-in is temporarily unavailable.' : 'Sign-in failed. Please try again.')
+      } finally {
+        exchanging.current = false
+        setWorking(false)
+      }
+    })()
+  }, [ready, authenticated, serverSignedIn, me.isLoading, failed, getAccessToken, queryClient])
 
-  // A session only counts while the connected wallet is the one that signed in.
-  const matches =
-    status === 'signed-in' && address !== undefined && sessionAddress?.toLowerCase() === address.toLowerCase()
-
-  const signIn = useCallback(async () => {
-    if (!address) return
+  const signIn = useCallback(() => {
     setError(null)
-    setStatus('signing')
-    try {
-      const { nonce } = await api<{ nonce: string }>('/auth/nonce', { method: 'POST' })
-      const message = createSiweMessage({
-        address,
-        chainId: CHAIN_ID,
-        domain: window.location.host,
-        nonce,
-        uri: window.location.origin,
-        version: '1',
-        statement: 'Sign in to calls. This does not cost anything or move any funds.',
-        issuedAt: new Date(),
-        expirationTime: new Date(Date.now() + 5 * 60 * 1000),
-      })
-      const signature = await signMessageAsync({ message })
-      const res = await api<{ address: string }>('/auth/verify', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ message, signature }),
-      })
-      setSessionAddress(res.address)
-      setStatus('signed-in')
-    } catch (err) {
-      const msg = err instanceof Error ? err.message.toLowerCase() : ''
-      setError(msg.includes('user rejected') || msg.includes('user denied') ? null : 'Sign-in failed. Please try again.')
-      setStatus('signed-out')
-    }
-  }, [address, signMessageAsync])
+    setFailed(false)
+    if (authenticated) return // the exchange effect picks up from here
+    login()
+  }, [authenticated, login])
 
   const signOut = useCallback(async () => {
     await api('/auth/logout', { method: 'POST' }).catch(() => undefined)
-    setSessionAddress(null)
-    setStatus('signed-out')
     queryClient.clear() // nothing from this account may show for the next one
-    disconnect()
-  }, [disconnect, queryClient])
+    setFailed(false)
+    await logout().catch(() => undefined)
+  }, [logout, queryClient])
 
-  /** The server ended the session (expired, or signed out elsewhere). */
+  /** The server ended the session (expired, or signed out elsewhere). A live Privy session signs in again by itself. */
   const markSignedOut = useCallback(() => {
-    setSessionAddress(null)
-    setStatus('signed-out')
+    setFailed(false)
     queryClient.clear()
   }, [queryClient])
 
+  const signedIn = serverSignedIn && authenticated
+  const user = me.data?.user ?? null
+  const needs: AuthNeeds = !signedIn || !user ? null : !user.handle ? 'username' : !user.address ? 'wallet' : null
+
+  const status: AuthStatus = !ready || (me.isLoading && !me.data) ? 'loading' : signedIn ? 'signed-in' : working || (authenticated && !failed) ? 'signing' : 'signed-out'
+
   return {
-    isConnected,
-    status: matches ? 'signed-in' : status === 'signed-in' ? 'signed-out' : status,
-    signedIn: matches,
+    status,
+    signedIn,
+    needs,
+    user,
+    /** The Google account name or the email Privy knows, for display only. */
+    accountLabel: privyUser?.google?.name ?? privyUser?.google?.email ?? privyUser?.email?.address ?? null,
     signIn,
     signOut,
     markSignedOut,
