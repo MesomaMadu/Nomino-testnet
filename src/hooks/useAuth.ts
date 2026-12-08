@@ -53,7 +53,18 @@ export function useAuth() {
   const signInWithGoogle = useCallback(() => {
     setError(null)
     setFailed(false)
-    void initOAuth({ provider: 'google' }).catch(() => setError('Google sign-in could not start. Try the email code instead.'))
+    if (/\bwv\b|; wv\)/i.test(navigator.userAgent)) {
+      setError('Google blocks sign-in inside embedded WebViews. Open in Chrome or use email code instead.')
+      return
+    }
+    void initOAuth({ provider: 'google' }).catch((err: unknown) => {
+      const detail = err instanceof Error ? err.message : ''
+      setError(
+        detail
+          ? `Google sign-in could not start (${detail}). Try the email code instead.`
+          : 'Google sign-in could not start. Try the email code instead.',
+      )
+    })
   }, [initOAuth])
 
   /** Step one of the email sign-in: Privy sends a 6-digit code. Resolves true when the code was sent. */

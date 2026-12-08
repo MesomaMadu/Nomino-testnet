@@ -135,11 +135,22 @@ function Client() {
       auth={{
         user, signedIn: enabled, needs: !user?.handle ? 'username' : !user.address ? 'wallet' : null,
         status: loading ? 'loading' : enabled ? 'signed-in' : 'signed-out', emailBusy,
-        clearError: () => setAuthError(null), error: authError ?? (error ? 'The account service could not complete sign-in.' : null),
+        clearError: () => setAuthError(null), error: authError ?? (error ? 'Account backend (/api) is not connected on this deployment yet.' : null),
         retry: error ? () => { setRevision(r => r + 1); if (account.isError) void account.refetch() } : undefined,
         signOut, signInWithGoogle: () => {
           setAuthError(null)
-          void initOAuth({ provider: 'google' }).catch(() => setAuthError('Google sign-in could not start. Try again or use email.'))
+          if (/\bwv\b|; wv\)/i.test(navigator.userAgent)) {
+            setAuthError('Google blocks sign-in inside embedded WebViews. Open usenomino.vercel.app in Chrome or use email sign-in.')
+            return
+          }
+          void initOAuth({ provider: 'google' }).catch((err: unknown) => {
+            const detail = err instanceof Error ? err.message : ''
+            setAuthError(
+              detail
+                ? `Google sign-in could not start (${detail}). Ensure ${window.location.origin} is allowlisted in Privy or use email.`
+                : 'Google sign-in could not start. Ensure this domain is allowlisted in Privy Dashboard or use email.',
+            )
+          })
         },
         sendEmailCode: email => emailAction(() => sendCode({ email }), 'Could not send a code. Check your email address and try again.'),
         verifyEmailCode: async code => { await emailAction(() => loginWithCode({ code }), 'The code could not be verified. Try again or request another code.') },

@@ -731,11 +731,165 @@
 
     @media (max-width: 980px) {
       .deck-track { height: auto; }
-      .deck-slide { position: relative; height: auto; min-height: auto; }
+      .deck-slide { position: relative; height: auto; min-height: auto; overflow: visible; box-shadow: none; }
+      .deck-slide::after { display: none; }
       .slide-hero-inner { height: auto; }
-      .phone-split, .phone-split.flip, .craft-split, .trust-box, .md-row2 { grid-template-columns: 1fr; gap: 28px; }
-      .kpi-4, .pricing-grid, .md-bento { grid-template-columns: 1fr; }
+      .phone-split, .phone-split.flip, .craft-split, .trust-box, .md-row2 { grid-template-columns: 1fr; gap: 24px; }
+      .phone-split.flip .phone-stage { order: -1; }
+      .pricing-grid, .md-bento { grid-template-columns: 1fr; }
+      .kpi-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
       .slide-rail, .nav-left { display: none; }
+    }
+
+    /* Dedicated Mobile Phone Polish (Redmi Note 13 / Android 15 ~393px & 360-768px) */
+    @media (max-width: 768px) {
+      .intro-wordmark { font-size: 22px; gap: 9px; }
+      .intro-peek { left: 10px; right: 10px; bottom: 10px; border-radius: 22px 22px 12px 12px; }
+      .intro-stage.phase-1 .intro-peek { height: calc(100svh - 74px); border-radius: 22px; }
+
+      .top-header {
+        top: 10px;
+        width: calc(100% - 20px);
+        height: 50px;
+        padding: 0 8px 0 14px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+      .nav-logo { font-size: 13.5px; letter-spacing: 0.11em; gap: 6px; flex-shrink: 0; }
+      .nav-logo svg { width: 22px; height: 22px; }
+      .nav-right { gap: 6px; flex-shrink: 0; }
+      .nav-right .nav-link { display: none; }
+      .nav-dl { padding: 6px 10px; font-size: 11.5px; gap: 5px; }
+      .btn-ink { height: 34px; padding: 0 12px; font-size: 12px; white-space: nowrap; }
+
+      .hero-frame-slide { padding: 68px 10px 12px; }
+      .hero-framed-slab {
+        border-radius: 22px;
+        padding: 26px 16px 20px;
+        min-height: calc(100svh - 80px);
+        justify-content: space-between;
+      }
+      .hero-content-stack { gap: 20px; }
+      .hero-center {
+        margin: 8px 0 0;
+        padding: 0;
+        transform: translate3d(0, 18px, 0);
+      }
+      .h1 { font-size: clamp(32px, 9.2vw, 42px); line-height: 1.06; margin-top: 12px; }
+      .h2 { font-size: clamp(26px, 7.2vw, 34px); line-height: 1.1; }
+      .lead { font-size: 14px; line-height: 1.55; margin-top: 10px; }
+      .hero-center .lead { font-size: 14px; }
+      .hero-actions {
+        margin-top: 16px;
+        width: 100%;
+        display: flex;
+        flex-direction: column;
+        align-items: stretch;
+        gap: 8px;
+      }
+      .hero-actions .btn { width: 100%; height: 44px; font-size: 13.5px; }
+
+      /* Clean compact mobile dashboard preview inside Hero */
+      .mbp-stage { margin: 4px auto -20px; width: 100%; }
+      .mbp-lid { padding: 6px 6px 0; border-radius: 16px 16px 0 0; }
+      .mbp-bezel { border-radius: 11px 11px 0 0; }
+      .mbp-notch { width: 84px; height: 13px; }
+      .mbp-dash { padding: 18px 12px 14px; gap: 9px; }
+      .md-rail-col, .md-contacts, .md-row2, .md-pill-sm:not([style*="background:var(--ink)"]) { display: none !important; }
+      .md-body { grid-template-columns: 1fr; gap: 0; }
+      .md-bento { grid-template-columns: 1fr; gap: 8px; }
+      .md-bento > .md-card:last-child { display: none; }
+      .md-card, .md-pass { padding: 11px 12px; border-radius: 13px; }
+
+      /* Crisp full-bleed mobile section spacing */
+      .slide-inner { padding: 48px 16px 40px; }
+
+      /* Half-phone stages sized cleanly for 360px-430px Android screens */
+      .phone-stage {
+        height: 432px;
+        padding: 16px 10px 0;
+        border-radius: 24px;
+      }
+      .stage-plate { width: 320px; height: 320px; bottom: -110px; }
+      .phone-shell {
+        width: min(334px, 100%);
+        height: 584px;
+        margin-bottom: -164px;
+        padding: 7px;
+        border-radius: 44px;
+      }
+      .phone-shell::before, .phone-shell::after { display: none; }
+      .phone-oled { border-radius: 37px; border-width: 2px; }
+      .ph-earpiece { width: 40px; top: 3px; }
+      .ph-status { height: 34px; padding: 9px 18px 0; font-size: 11px; }
+      .ph-punch { top: 10px; width: 11px; height: 11px; }
+      .ph-sys { gap: 4px; font-size: 10px; }
+      .hyper-batt-body { width: 19px; height: 10.5px; }
+      .app-screen { padding: 8px 14px 16px; }
+      .app-h1 { font-size: 22px !important; margin-top: 12px !important; line-height: 1.1; }
+      .app-p { font-size: 12px; margin-top: 6px; }
+      .app-btn-ink, .app-field { height: 40px; font-size: 12.5px; }
+      #live-clock { font-size: 38px !important; }
+      .app-meters { gap: 5px; margin-top: 10px; }
+      .app-meter { padding: 7px 4px; border-radius: 12px; }
+      .app-meter .mv { font-size: 11.5px; }
+      .app-round-row { gap: 12px; margin-top: 10px; }
+      .app-round { width: 46px; height: 46px; }
+
+      /* Crisp procedure cards on mobile */
+      .step-list { margin-top: 18px; gap: 8px; }
+      .step-btn {
+        padding: 12px 13px;
+        border-radius: 14px;
+        grid-template-columns: 38px minmax(0, 1fr);
+        gap: 11px;
+      }
+      .step-logo { width: 38px; height: 38px; }
+      .step-logo svg { width: 36px; height: 36px; }
+      .step-btn strong { font-size: 13.5px; line-height: 1.3; }
+      .step-btn span:not(.step-logo) { font-size: 11.8px; line-height: 1.4; }
+
+      /* Slide 05 Voice Pass & Chart */
+      .pass-stage { padding: 16px 12px; border-radius: 22px; margin-top: 18px !important; }
+      .studio-pass { padding: 18px 20px; border-radius: 18px; }
+      .studio-pass .mono { font-size: 16px !important; margin-top: 12px !important; }
+      .emv-chip { width: 38px; height: 28px; }
+      .chart-card { padding: 18px 15px; border-radius: 20px; }
+      .range-btn { padding: 5px 9px; font-size: 11px; }
+      .svg-chart { height: 150px; }
+
+      /* Slide 06 KPIs & Swipeable Safety Tabs */
+      .kpi-4 { gap: 10px; margin-top: 18px; }
+      .kpi-card { padding: 16px 14px; border-radius: 16px; }
+      .kpi-num { font-size: 26px; }
+      .kpi-desc { font-size: 11.8px; line-height: 1.42; margin-top: 6px; }
+      .trust-tabs-wrap {
+        margin-top: 22px;
+        margin-bottom: 14px;
+        max-width: 100%;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+        scrollbar-width: none;
+      }
+      .trust-tabs-wrap::-webkit-scrollbar { display: none; }
+      .trust-tabs { flex-wrap: nowrap; white-space: nowrap; gap: 4px; }
+      .trust-tab { padding: 9px 12px; font-size: 12.5px; flex-shrink: 0; }
+      .trust-box { padding: 20px 16px; border-radius: 20px; gap: 16px; }
+      #trust-title { font-size: 20px !important; }
+      #trust-body { font-size: 13.5px !important; }
+      .trust-stat { padding: 13px 12px; border-radius: 14px; }
+      .trust-stat strong { font-size: 18px; }
+
+      /* Slide 07 Rates & Footer */
+      .pricing-grid { gap: 12px; margin-top: 20px; }
+      .price-col { padding: 20px 18px; min-height: auto; border-radius: 18px; }
+      .price-val { font-size: 26px; }
+      .deck-foot { margin-top: 26px; padding-top: 18px; gap: 12px; font-size: 12px; }
+
+      /* Gentler reveal distance on mobile so content never feels delayed */
+      .sr { transform: translate3d(0, 18px, 0) scale(1.025); }
     }
   </style>
 </head>
@@ -2129,6 +2283,10 @@
     window.addEventListener('resize', () => { clearTimeout(resizeT); resizeT = setTimeout(recalcLayout, 90); }, { passive: true });
     recalcLayout();
     window.addEventListener('load', recalcLayout, { once: true });
+    window.addEventListener('orientationchange', () => setTimeout(recalcLayout, 180), { passive: true });
+    if (document.fonts && document.fonts.ready) {
+      document.fonts.ready.then(recalcLayout).catch(() => {});
+    }
 
     let targetY = window.scrollY;
     let smoothY = targetY;
@@ -2217,24 +2375,42 @@
       if (progressBar) progressBar.style.transform = `scaleX(${clamp(smoothY / metrics.maxY, 0, 1).toFixed(4)})`;
 
       let nearestIdx = 0;
+      let bestMobileDist = Infinity;
       const count = slides.length;
       for (let i = 0; i < count; i++) {
         const top = metrics.tops[i];
-        if (smoothY >= top - vh * 0.45) nearestIdx = i;
+        const s = slides[i];
+
+        if (metrics.desktop) {
+          if (smoothY >= top - vh * 0.45) nearestIdx = i;
+        } else {
+          // On tall mobile sections, find which slide is most centered in the viewport
+          const r = tracks[i].getBoundingClientRect();
+          const centerDist = Math.abs((r.top + r.bottom) * 0.5 - vh * 0.5);
+          if (r.bottom > vh * 0.15 && r.top < vh * 0.85 && centerDist < bestMobileDist) {
+            bestMobileDist = centerDist;
+            nearestIdx = i;
+          }
+        }
 
         // Trigger smooth zoom-out + fade-in + word-by-word reveal RIGHT as user scrolls into each slide!
         if (!prefersReduced) {
-          const shouldShow = (i === 0)
-            ? introDone
-            : (smoothY >= top - vh * 0.28 && (i === count - 1 || smoothY <= metrics.tops[i + 1] - vh * 0.12));
+          let shouldShow;
+          if (i === 0) {
+            shouldShow = introDone;
+          } else if (metrics.desktop) {
+            shouldShow = smoothY >= top - vh * 0.28 && (i === count - 1 || smoothY <= metrics.tops[i + 1] - vh * 0.12);
+          } else {
+            const r = tracks[i].getBoundingClientRect();
+            shouldShow = r.top < vh * 0.90 && r.bottom > vh * 0.06;
+          }
           if (shouldShow !== slideVisible[i]) {
             slideVisible[i] = shouldShow;
-            slides[i].classList.toggle('in-view', shouldShow);
+            s.classList.toggle('in-view', shouldShow);
           }
         }
 
         if (!prefersReduced && metrics.desktop) {
-          const s = slides[i];
           if (i < count - 1) {
             const nextTop = metrics.tops[i + 1];
             const outProgress = clamp((smoothY - (nextTop - vh)) / vh, 0, 1);
@@ -2249,6 +2425,9 @@
             s.style.transform = 'none';
             s.style.borderRadius = '0px';
           }
+        } else if (!metrics.desktop) {
+          if (s.style.transform) s.style.transform = '';
+          if (s.style.borderRadius) s.style.borderRadius = '';
         }
       }
 
