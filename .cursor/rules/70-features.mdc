@@ -1,0 +1,31 @@
+---
+description: Differentiating features - free for contacts, pay-to-leave voice note, free first seconds, receipts and earnings. Apply when building or changing these.
+globs: **/*contact*,**/*contact*/**,**/*voicenote*,**/*voice-note*,**/*voice_note*,**/*receipt*,**/*earning*,**/*freeseconds*,**/*free-seconds*
+alwaysApply: false
+---
+# Differentiating features (build after the core in 60-scope-roadmap.mdc)
+
+Spec: docs/features-spec.md.
+
+## 1. Free for contacts, paid for strangers
+- Free calls come only from the CALLEE's own contact list. A friend request alone grants nothing.
+- Server checks at invite time. A free call has rate 0: no escrow, no vouchers, same state machine and timers.
+- A blocked caller gets the unreachable-callee experience (Calling, then No answer, normal timing). Never reveal that they are blocked.
+- Rate-limit invites from non-contacts.
+
+## 2. Pay-to-leave voice note (after no_answer)
+- Price is set by the callee. Max length and size come from config.
+- Reuse the escrow: sender opens an escrow with deposit = price, pre-signs one full-amount voucher with a session key, and uploads audio encrypted client-side to the callee's published key. The voucher is bundled INSIDE the encrypted payload. Server stores ciphertext only and never sees the voucher.
+- Callee settles with the voucher whenever they open the note (or via the relayer path). If unsettled at expiry (VOICE_NOTE_EXPIRY), sender reclaims through the normal two-step reclaim.
+- Server deletes ciphertext at expiry. Provide report and block.
+- Voice-note alerts use normal push, never VoIP push.
+
+## 3. Free first seconds, set by the callee
+- Callee sets freeSeconds (cap in config). billableSeconds = max(0, elapsed - freeSeconds).
+- Deposit is still locked at answer. Vouchers stay at 0 until free time ends.
+- Once per caller per callee per FREE_SECONDS_COOLDOWN_H, enforced on the server. A fresh wallet resets that per-pair limit, so ALSO cap total free-seconds grants per callee per day (FREE_SECONDS_GRANTS_PER_CALLEE_PER_DAY) and refuse the offer to callers who have never funded a wallet or never completed a paid call. Tell the caller the normal rate up front when the offer is refused.
+
+## 4. Receipts and earnings
+- Built from settlement events. Private by default; only the owner can share a receipt link.
+- Callee dashboard: totals, per-call list, pending vs settled, CSV export.
+- No data beyond handles, amounts, durations, and settlement reference.

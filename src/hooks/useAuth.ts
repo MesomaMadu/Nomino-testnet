@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { usePrivy } from '@privy-io/react-auth'
+import { useLoginWithEmail, useLoginWithOAuth, usePrivy } from '@privy-io/react-auth'
 import { ApiError, api, useMe } from '@/lib/api'
 
 /**
@@ -16,6 +16,8 @@ export type AuthNeeds = 'username' | 'wallet' | null
 export function useAuth() {
   const { ready, authenticated, login, logout, getAccessToken, user: privyUser } = usePrivy()
   const queryClient = useQueryClient()
+  const { sendCode, loginWithCode } = useLoginWithEmail()
+  const { initOAuth } = useLoginWithOAuth()
   const me = useMe(true)
   const [working, setWorking] = useState(false)
   const [failed, setFailed] = useState(false)
@@ -44,6 +46,54 @@ export function useAuth() {
       }
     })()
   }, [ready, authenticated, serverSignedIn, me.isLoading, failed, getAccessToken, queryClient])
+
+  const [emailBusy, setEmailBusy] = useState(false)
+
+  /** Google sign-in. It leaves the page, so the result is picked up when Privy reports the user signed in. */
+  const signInWithGoogle = useCallback(() => {
+    setError(null)
+    setFailed(false)
+    void initOAuth({ provider: 'google' }).catch(() => setError('Google sign-in could not start. Try the email code instead.'))
+  }, [initOAuth])
+
+  /** Step one of the email sign-in: Privy sends a 6-digit code. Resolves true when the code was sent. */
+  const sendEmailCode = useCallback(
+    async (email: string) => {
+      setError(null)
+      setFailed(false)
+      setEmailBusy(true)
+      try {
+        await sendCode({ email })
+        return true
+      } catch {
+        setError('We could not send a code. Check the address and try again.')
+        return false
+      } finally {
+        setEmailBusy(false)
+      }
+    },
+    [sendCode],
+  )
+
+  /** Step two: Privy checks the code. On success it reports the user signed in and the exchange above takes over. */
+  const verifyEmailCode = useCallback(
+    async (code: string) => {
+      setError(null)
+      setEmailBusy(true)
+      try {
+        await loginWithCode({ code })
+        return true
+      } catch {
+        setError('That code did not work. Check it and try again.')
+        return false
+      } finally {
+        setEmailBusy(false)
+      }
+    },
+    [loginWithCode],
+  )
+
+  const clearError = useCallback(() => setError(null), [])
 
   const signIn = useCallback(() => {
     setError(null)
@@ -79,6 +129,11 @@ export function useAuth() {
     /** The Google account name or the email Privy knows, for display only. */
     accountLabel: privyUser?.google?.name ?? privyUser?.google?.email ?? privyUser?.email?.address ?? null,
     signIn,
+    signInWithGoogle,
+    sendEmailCode,
+    verifyEmailCode,
+    emailBusy,
+    clearError,
     signOut,
     markSignedOut,
     error,

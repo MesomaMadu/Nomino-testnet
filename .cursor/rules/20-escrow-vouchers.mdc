@@ -1,0 +1,42 @@
+---
+description: Escrow contract and cumulative voucher rules. Apply to Solidity, Foundry tests, and voucher sign/verify code.
+globs: **/*.sol,**/contracts/**,**/foundry.toml,**/*escrow*,**/*escrow*/**,**/*voucher*,**/*voucher*/**
+alwaysApply: false
+---
+# Escrow + vouchers (money path: be strict)
+
+Full spec: docs/escrow-voucher-spec.md. Only build the custom escrow if docs/payment-rail-decision.md says so after the spike.
+
+## Contract
+- Keep it dead simple: hold raw USDC only. No yield, no Aave, no rehypothecation.
+- Immutable. No upgradeable proxy, no admin function that can move user funds or change a live escrow.
+- Use SafeERC20, ReentrancyGuard, checks-effects-interactions. Pay out to the stored `callee`, never to msg.sender.
+- Every escrow has `expiresAt`. Max call duration is bounded by deposit / ratePerSecond and a global cap.
+- `openEscrow` takes a `callId` (bytes32) and emits it in `EscrowOpened`, so the server can bind the chain event to the call.
+
+## Arc specifics (see 15-arc-chain.mdc). Amounts are integer USDC base units (6 decimals). Never use fractional math.
+
+## Mid-call top-up
+- `topUp(escrowId, amount, newExpiresAt)`: caller only, escrow open, not reclaim-requested. Increases deposit, may extend expiresAt up to the global cap. Existing vouchers stay valid because they are cumulative.
+
+## Vouchers
+- Vouchers are CUMULATIVE: voucher N authorizes the total owed so far and supersedes voucher N-1. Never sign separate per-tick tickets.
+- EIP-712 typed data bound to chainId, verifyingContract, and escrowId. A voucher must be unusable on another escrow, contract, or chain.
+- Fields: escrowId, cumulativeAmount, seq. seq strictly increases; cumulativeAmount never decreases.
+- Signer is a per-call session key (voucherSigner) registered in the escrow at open. Generated client-side, kept in memory only, never persisted.
+- Contract rejects: cumulativeAmount > deposit, bad signature, wrong escrow, already settled.
+- Live calls: the voucher flows over the WebRTC data channel only. The signaling server never sees it. Voice notes: the voucher is bundled INSIDE the client-side-encrypted note payload, so the server stores only ciphertext (see docs/features-spec.md).
+
+## Callee verifies the escrow itself (do not trust the caller's message)
+Before the callee client lets audio start, it reads the escrow from its own RPC and checks: `callee` is me, `callId` matches, `closed` is false, `deposit` covers the minimum for the rate, `expiresAt` is far enough away. It takes `voucherSigner` FROM THE CHAIN, never from a data-channel or signaling message. Any mismatch -> end the call as failed_lock, no audio.
+
+## Settlement and reclaim (avoid the reclaim race)
+- settle: pays cumulativeAmount to callee and refunds the remainder to caller in the same transaction. Escrow is then closed.
+- settle is callable by the callee, OR by anyone holding a callee-signed `SettleAuth` via `settleFor` (relayer path for callees with no gas). The payout and refund targets and the amount are fixed by the callee's signature and the stored callee; a relayer can change nothing and gains nothing.
+- Caller reclaim is TWO steps: requestReclaim (only at or after expiresAt) then finalizeReclaim after CHALLENGE_WINDOW. The callee can still settle until finalizeReclaim executes. Never allow a one-step reclaim at expiresAt.
+
+## Live-call enforcement (client/server)
+- Caller signs a fresh cumulative voucher every TICK_MS.
+- Callee client verifies each voucher: seq increased, amount >= ratePerSecond * elapsed - small grace, amount <= deposit, signature valid. Keep only the highest valid one.
+- If no valid voucher for VOUCHER_GRACE_MS, callee client reports `call:end(missed_vouchers)`. This caps unpaid talk time to a few seconds.
+- Callee submits (or has relayed) the latest voucher on hangup. If the app crashes, the stored latest voucher must be settled on next launch before expiresAt.

@@ -1,0 +1,314 @@
+import { useEffect, useRef, useState, useCallback } from 'react'
+import { api } from '@/lib/api'
+import { voiceCapture } from '@/lib/voice-capture'
+import { dialTarget } from '@shared/nomino-id'
+import { CALL } from '@shared/config/call'
+import type { WebCall } from './workspace-types'
+
+type StatePacket = WebCall & { callId: string; elapsedMs: number; ageMs: number }
+type Packet = StatePacket & {
+  t: string
+  code: string
+  iceServers: RTCIceServer[]
+  candidate: RTCIceCandidateInit
+  sdp: string
+}
+export function useWebCall(identity: string | undefined, onHistory: () => void) {
+  const [call, setCall] = useState<WebCall | null>(null)
+  const [remote, setRemote] = useState<MediaStream | null>(null)
+  const [notice, setNotice] = useState('')
+  const ws = useRef<WebSocket | null>(null),
+    pc = useRef<RTCPeerConnection | null>(null)
+  const local = useRef<MediaStream | null>(null),
+    current = useRef<WebCall | null>(null),
+    pending = useRef<string | null>(null)
+  const activeAt = useRef<number | null>(null),
+    ice = useRef<RTCIceCandidateInit[]>([]),
+    config = useRef<RTCIceServer[] | null>(null)
+  const refresh = useRef(onHistory)
+  refresh.current = onHistory
+  const commit = useCallback((next: WebCall | null) => {
+    current.current = next
+    setCall(next)
+  }, [])
+  const clean = useCallback(() => {
+    pending.current = null
+    for (const track of local.current?.getTracks() ?? []) track.stop()
+    local.current = null
+    if (pc.current) {
+      pc.current.onconnectionstatechange = null
+      pc.current.close()
+      pc.current = null
+    }
+    ice.current = []
+    config.current = null
+    setRemote(null)
+  }, [])
+  function send(t: string, callId: string, rest: object = {}) {
+    if (ws.current?.readyState !== WebSocket.OPEN)
+      throw Error('Your calling connection is reconnecting. Try again shortly.')
+    ws.current.send(JSON.stringify({ t, callId, ...rest }))
+  }
+  async function microphone(id: string) {
+    if (!navigator.mediaDevices?.getUserMedia) throw Error('Microphone access needs a secure browser tab.')
+    const stream = await navigator.mediaDevices.getUserMedia(voiceCapture)
+    if (pending.current !== id) {
+      stream.getTracks().forEach((t) => t.stop())
+      throw Error('The call has ended.')
+    }
+    stream.getAudioTracks().forEach((t) => (t.enabled = false))
+    local.current = stream
+  }
+  useEffect(() => {
+    clean()
+    commit(null)
+    setNotice('')
+    if (!identity) return
+    let disposed = false,
+      retry: ReturnType<typeof setTimeout>,
+      socket: WebSocket | undefined
+    async function connect() {
+      try {
+        const device = sessionStorage.getItem('nomino:device') ?? crypto.randomUUID()
+        sessionStorage.setItem('nomino:device', device)
+        const { ticket } = await api<{ ticket: string }>('/web/ticket', {
+          method: 'POST',
+          body: JSON.stringify({ device }),
+        })
+        if (disposed) return
+        const s = new WebSocket(
+          (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/api/ws',
+          ['ticket.' + ticket],
+        )
+        socket = s
+        ws.current = s
+        let queue = Promise.resolve()
+        s.onopen = () => setNotice('')
+        function peer(id: string) {
+          if (pc.current) return pc.current
+          const p = new RTCPeerConnection({ iceServers: config.current ?? [] })
+          pc.current = p
+          for (const track of local.current?.getTracks() ?? []) p.addTrack(track, local.current!)
+          p.ontrack = (e) => setRemote(e.streams[0] ?? new MediaStream([e.track]))
+          p.onicecandidate = (e) => {
+            if (e.candidate && s.readyState === 1) send('rtc:ice', id, { candidate: e.candidate.toJSON() })
+          }
+          p.onconnectionstatechange = () => {
+            if (s.readyState !== 1 || current.current?.id !== id) return
+            if (p.connectionState === 'connected') send('media:ready', id)
+            if (p.connectionState === 'failed' && current.current.phase === 'active')
+              send('call:end', id, { reason: 'network' })
+          }
+          return p
+        }
+        let offer: string | null = null
+        async function answer(id: string, sdp: string) {
+          const p = peer(id)
+          await p.setRemoteDescription({ type: 'offer', sdp })
+          for (const candidate of ice.current.splice(0)) await p.addIceCandidate(candidate)
+          await p.setLocalDescription(await p.createAnswer())
+          send('rtc:answer', id, { sdp: p.localDescription!.sdp })
+        }
+        async function handle(m: Packet) {
+          if (disposed || s !== ws.current) return
+          if (m.t === 'error') {
+            if (m.callId === pending.current && !current.current) {
+              clean()
+            }
+            setNotice(
+              m.code === 'already-in-call'
+                ? 'You already have a call in progress.'
+                : m.code === 'confirm-rate'
+                  ? 'Confirm your rate in Profile before calling.'
+                  : m.code === 'rate-limited'
+                    ? 'Too many requests. Try again shortly.'
+                    : 'The call request could not be completed.',
+            )
+            return
+          }
+          if (m.t === 'call:answered_elsewhere') {
+            if (current.current?.id === m.callId) {
+              clean()
+              commit(null)
+            }
+            return
+          }
+          if (m.t === 'call:state') {
+            setNotice('')
+            if (current.current?.id !== m.callId) {
+              offer = null
+              activeAt.current = null
+            }
+            const previous = current.current
+            const next = {
+              id: m.callId,
+              peer: m.peer,
+              direction: m.direction,
+              phase: m.phase,
+              ratePerSecond: m.ratePerSecond,
+              rateIsDefault: m.rateIsDefault,
+              reason: m.reason,
+              amount: '0',
+              seconds: Math.floor(m.elapsedMs / 1000),
+              createdAt: Date.now() - m.ageMs,
+              muted: previous?.id === m.callId && previous.muted,
+            }
+            commit(next)
+            if (m.phase === 'connecting' && m.ratePerSecond === '0') send('rtc:config', m.callId)
+            if (m.phase === 'active') {
+              activeAt.current = Date.now() - m.elapsedMs
+              local.current?.getAudioTracks().forEach((t) => (t.enabled = !next.muted))
+            }
+            if (m.phase === 'ended') {
+              clean()
+              refresh.current()
+            }
+            return
+          }
+          if (m.callId !== current.current?.id || current.current.phase === 'ended') return
+          if (m.t === 'rtc:config') {
+            config.current = m.iceServers
+            if (current.current.direction === 'outgoing') {
+              const p = peer(m.callId)
+              await p.setLocalDescription(await p.createOffer())
+              send('rtc:offer', m.callId, { sdp: p.localDescription!.sdp })
+            } else if (offer) {
+              await answer(m.callId, offer)
+              offer = null
+            }
+          } else if (m.t === 'rtc:offer') {
+            if (config.current) await answer(m.callId, m.sdp)
+            else offer = m.sdp
+          } else if (m.t === 'rtc:answer') {
+            const p = peer(m.callId)
+            await p.setRemoteDescription({ type: 'answer', sdp: m.sdp })
+            for (const candidate of ice.current.splice(0)) await p.addIceCandidate(candidate)
+          } else if (m.t === 'rtc:ice') {
+            if (pc.current?.remoteDescription) await pc.current.addIceCandidate(m.candidate)
+            else ice.current.push(m.candidate)
+          }
+        }
+        s.onmessage = (e) => {
+          queue = queue
+            .then(() => handle(JSON.parse(e.data)))
+            .catch(() => {
+              setNotice('The audio connection could not be established.')
+              if (current.current?.phase === 'active')
+                send('call:end', current.current.id, { reason: 'network' })
+            })
+        }
+        s.onclose = () => {
+          if (disposed) return
+          clean()
+          commit(null)
+          setNotice('Reconnecting to Nomino…')
+          retry = setTimeout(connect, CALL.DELIVERY_ACK_MS)
+        }
+      } catch {
+        if (!disposed) {
+          setNotice('Calling service is reconnecting…')
+          retry = setTimeout(connect, CALL.DELIVERY_ACK_MS)
+        }
+      }
+    }
+    void connect()
+    const timer = setInterval(() => {
+      const c = current.current
+      if (c?.phase === 'active' && activeAt.current)
+        commit({ ...c, seconds: Math.max(0, Math.floor((Date.now() - activeAt.current) / 1000)) })
+    }, 1000)
+    return () => {
+      disposed = true
+      clearTimeout(retry)
+      clearInterval(timer)
+      socket?.close()
+      ws.current = null
+      clean()
+    }
+  }, [identity, clean, commit])
+  const activeCallId = call?.phase === 'active' ? call.id : null
+  useEffect(() => {
+    if (!activeCallId) return
+    let stopped = false
+    async function sample() {
+      const stats = await pc.current?.getStats()
+      if (!stats || stopped || ws.current?.readyState !== WebSocket.OPEN) return
+      const records = Array.from(stats.values())
+      const transport = records.find(r => r.type === 'transport' && r.selectedCandidatePairId)
+      const pair = transport ? stats.get(transport.selectedCandidatePairId) : records.find(r => r.type === 'candidate-pair' && r.nominated && r.state === 'succeeded')
+      if (!pair) return
+      const relay = [pair.remoteCandidateId,pair.localCandidateId].some(id => stats.get(id)?.candidateType === 'relay')
+      const audio = records.find(r => r.type === 'inbound-rtp' && r.kind === 'audio')
+      send('rtc:stats',activeCallId!,{relay,sent:pair.bytesSent??0,received:pair.bytesReceived??0,
+        rttMs:typeof pair.currentRoundTripTime==='number'?pair.currentRoundTripTime*1000:null,
+        jitterMs:typeof audio?.jitter==='number'?audio.jitter*1000:null,
+        packetsLost: audio?.packetsLost,
+        packetsReceived: audio?.packetsReceived,
+        concealedSamples: audio?.concealedSamples,
+        totalSamplesReceived: audio?.totalSamplesReceived,
+      })
+    }
+    const measure = () => { void sample().catch(() => {}) }
+    measure()
+    const interval = setInterval(measure, CALL.HEARTBEAT_MS)
+    return () => { stopped=true;clearInterval(interval) }
+  }, [activeCallId])
+  return {
+    call,
+    remote,
+    notice,
+    async onCall(input: string) {
+      const target = dialTarget(input)
+      if (!target) throw Error('Check the Nomino ID or handle.')
+      if (pending.current || (current.current && current.current.phase !== 'ended'))
+        throw Error('Finish your current call first.')
+      if (ws.current?.readyState !== 1) throw Error('Connecting to the calling service. Try again shortly.')
+      const id = crypto.randomUUID()
+      commit(null)
+      pending.current = id
+      try {
+        await microphone(id)
+        send('call:invite', id, { to: target })
+      } catch (e) {
+        clean()
+        throw e
+      }
+    },
+    onDelivered: (id: string) => send('call:delivered', id),
+    async onAccept() {
+      const c = current.current
+      if (!c || pending.current === c.id) return
+      pending.current = c.id
+      try {
+        await microphone(c.id)
+        send('call:answer', c.id)
+      } catch (e) {
+        clean()
+        throw e
+      }
+    },
+    onDecline() {
+      if (current.current) send('call:decline', current.current.id)
+    },
+    onEnd() {
+      const c = current.current
+      if (!c) return
+      if (c.phase === 'calling' || c.phase === 'ringing')
+        send(c.direction === 'outgoing' ? 'call:cancel' : 'call:decline', c.id)
+      else if (c.phase === 'active') send('call:end', c.id, { reason: 'completed' })
+      else if (c.phase === 'connecting') {
+        clean()
+        ws.current?.close()
+      }
+    },
+    onDismiss() {
+      if (current.current?.phase === 'ended') commit(null)
+    },
+    onMute() {
+      const c = current.current
+      if (c?.phase !== 'active') return
+      local.current?.getAudioTracks().forEach((t) => (t.enabled = !!c.muted))
+      commit({ ...c, muted: !c.muted })
+    },
+  }
+}

@@ -1,8 +1,8 @@
 {
-  "name": "calls: pay per second in USDC",
-  "short_name": "calls",
+  "name": "Nomino",
+  "short_name": "Nomino",
   "description": "Voice calls paid by the second in USDC on Arc.",
-  "start_url": "/",
+  "start_url": "/app",
   "scope": "/",
   "display": "standalone",
   "background_color": "#ffffff",

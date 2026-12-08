@@ -3,7 +3,6 @@
  * written specification (sections 8.3 to 8.6). Runs inside scripts/diagnostics.ts against the
  * same server, worker, database and chain.
  */
-import { createHmac } from 'node:crypto'
 import { BASE, Client, ORIGIN, db, kv, privy, sleep, usdcBalance } from './harness.ts'
 import { answerAndConnect, check, makeCallee, makePayer, payBlocks, placeCall, signVoucher, units, waitSettled } from './flows.ts'
 
@@ -86,10 +85,8 @@ export async function conformance(alice: Client) {
   await probe.login()
   check('credentials need a session', (await get('/turn-credentials')).status === 401)
   const creds = await probe.api<{ iceServers: { urls: string[]; username?: string; credential?: string }[]; turn: boolean; ttlSeconds: number }>('GET', '/turn-credentials')
-  const relay = creds.body.iceServers.find((s) => s.username)
-  const expiry = Number(relay?.username?.split(':')[0] ?? 0)
-  const expected = relay?.username ? createHmac('sha1', 'diag-turn-secret').update(relay.username).digest('base64') : ''
-  check('relay credential is HMAC(secret, "expiry:user") and expires within its TTL', creds.body.turn && relay?.credential === expected && expiry > Date.now() / 1000 && expiry <= Date.now() / 1000 + creds.body.ttlSeconds + 5)
+  check('the pre-call test returns public STUN configuration only', !creds.body.turn && creds.body.ttlSeconds === 0 &&
+    creds.body.iceServers.every(server => !server.username && !server.credential && server.urls.every(url => /^stuns?:/i.test(url))))
 
   // ------------------------------------------------------------ 8.4 socket limits
   console.log('\n-- WebSocket limits (spec 8.4)')

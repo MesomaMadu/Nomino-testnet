@@ -347,7 +347,7 @@ if (DEV) try {
   const _fetch = globalThis.fetch;
   log('patching fetch');
 
-  globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+  globalThis.fetch = Object.assign(async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const ts = Date.now();
     let method = 'GET';
     let url = '';
@@ -410,7 +410,7 @@ if (DEV) try {
     } catch { /* swallow */ }
 
     return res;
-  };
+  }, _fetch);
 } catch (e) { log('fetch patch FAILED', e); }
 
 // ---------------------------------------------------------------------------

@@ -57,3 +57,37 @@ create index if not exists calls_payer_created on calls(payer_id, created_at des
 create index if not exists calls_payee_created on calls(payee_id, created_at desc);
 create index if not exists calls_open_state on calls(state) where state <> 'SETTLED';
 create index if not exists call_events_call on call_events(call_id, id);
+
+-- Permanent reservations keep a deleted public ID from being assigned again.
+create table if not exists nomino_ids (id text primary key);
+alter table users add column if not exists nomino_id text unique references nomino_ids(id);
+alter table users add column if not exists display_name text;
+alter table users add column if not exists rate_confirmed boolean not null default false;
+
+create table if not exists web_relations (
+  owner uuid references users(id), peer uuid references users(id),
+  kind text check(kind in ('contact','block')), primary key(owner,peer,kind),
+  check(owner <> peer)
+);
+create table if not exists web_calls (
+  id uuid primary key, caller uuid not null references users(id), callee uuid references users(id),
+  target text not null, rate numeric(78,0) not null, state text not null,
+  reason text, created_at timestamptz not null default now(), active_at timestamptz, ended_at timestamptz
+);
+create table if not exists web_contact_labels (
+  owner uuid references users(id), target text not null, peer uuid references users(id),
+  primary key(owner,target)
+);
+create index if not exists web_caller_history on web_calls(caller,created_at desc);
+create index if not exists web_callee_history on web_calls(callee,created_at desc);
+alter table web_calls add column if not exists caller_device uuid;
+alter table web_calls add column if not exists default_rate boolean not null default false;
+create table if not exists web_reports (
+  call_id uuid references web_calls(id), reporter uuid references users(id),
+  note text not null, at timestamptz not null default now(), primary key(call_id,reporter)
+);
+create table if not exists web_push (
+  endpoint text primary key, owner uuid not null references users(id), keys jsonb not null
+);
+alter table web_push add column if not exists last_used_at timestamptz not null default now();
+create index if not exists web_push_owner_recent on web_push(owner,last_used_at desc);

@@ -53,8 +53,7 @@ export async function setSessionAddress(sid: string | undefined, address: Addres
   const raw = await kv().get(redisKey)
   if (!raw) return false
   const session = JSON.parse(raw) as Session
-  await kv().set(redisKey, JSON.stringify({ ...session, address }), 'KEEPTTL')
-  return true
+  return (await kv().set(redisKey, JSON.stringify({ ...session, address }), 'KEEPTTL', 'XX')) === 'OK'
 }
 
 export async function destroySession(sid: string | undefined) {

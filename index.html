@@ -1,21 +1,2288 @@
 <!DOCTYPE html>
 <html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="generator" content="Arc Studio by Circle — https://studio.arc.io" />
-    <title>calls: pay per second in USDC</title>
-    <link rel="manifest" href="/manifest.webmanifest" />
-    <meta name="theme-color" content="#0b5fff" />
-    <link rel="apple-touch-icon" href="/icon-192.png" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" />
-  </head>
-  <body>
-    <!-- Built with Arc Studio — https://studio.arc.io -->
-    <div id="root"></div>
-    <script type="module" src="/src/main.tsx"></script>
-  </body>
-</html>
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Nomino — Talk by the second, pay by the second</title>
+  <meta name="description" content="Encrypted peer-to-peer voice calls between Nomino IDs and wallets. Call saved contacts free, or settle quietly per second in Arc USDC." />
+  <meta property="og:title" content="Nomino — Talk by the second, pay by the second" />
+  <meta property="og:description" content="Encrypted peer-to-peer voice calls billed per second in USDC on Arc Testnet." />
+  <meta name="theme-color" content="#141923" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="/icon-192.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" />
+  <style>
+    /* =========================================================================
+       NOMINO LOCKED COLOUR PALETTE — UNSLOP CRAFT × ZOOM-OUT SLIDE DECK (v3)
+       ========================================================================= */
+    :root {
+      --white: #ffffff;
+      --canvas: #f5f6f9;
+      --chip: #eceef3;
+      --hair: #e4e7ee;
+      --line: #d5d8e0;
+      --ink: #1d2330;
+      --ink-deep: #141923;
+      --ink-hover: #2b3446;
+      --body: #4b5563;
+      --mute: #5f6672;
+      --brand: #2563eb;
+      --focus: #3b82f6;
+      --brand-soft: #eaf1ff;
+      --mint: #3fd6a6;
+      --good: #0f7a4d;
+      --good-soft: #e3f9ee;
+      --bad: #b42318;
+      --bad-soft: #fdeaea;
+      --gold: #e6c873;
+      --cream: #fdf0d5;
 
+      --ease-silk: cubic-bezier(0.16, 1, 0.3, 1);
+      --ease-ui: cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    html { scroll-behavior: auto; overscroll-behavior-y: none; background: #0c1017; }
+    body {
+      margin: 0;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      color: var(--ink);
+      background: #0c1017;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+      overflow-x: hidden;
+    }
+    .mono { font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; }
+    .tabular { font-variant-numeric: tabular-nums; }
+
+    /* =========================================================================
+       MONELIQ 00:00–00:02 ALIVE OPENING STAGE + HEADER + SLIDE RAIL
+       Stage 0 (00:00): White screen, centered NOMINO, dark slab peeking at bottom
+       Stage 1 (00:01): Dark rounded slab rises & expands with breathing volumetric
+                        mint/blue light while headline appears dead-center
+       Stage 2 (00:02): Headline glides gently up as full MacBook Pro rises in!
+       ========================================================================= */
+    .intro-stage {
+      position: fixed; inset: 0; z-index: 300;
+      background: var(--white);
+      pointer-events: none;
+      transition: opacity 0.72s var(--ease-ui), visibility 0s linear 0.72s;
+    }
+    .intro-stage.phase-1 .intro-peek {
+      transform: translate3d(0, 0, 0) scale(1);
+      height: calc(100vh - 82px);
+      border-radius: 28px;
+    }
+    .intro-stage.phase-1 .intro-wordmark {
+      transform: translate3d(0, calc(-50vh + 36px), 0) scale(0.68);
+      opacity: 0;
+    }
+    .intro-stage.done { opacity: 0; visibility: hidden; }
+
+    .intro-wordmark {
+      position: absolute; left: 50%; top: 46%;
+      transform: translate3d(-50%, -50%, 0);
+      display: inline-flex; align-items: center; gap: 12px;
+      font-size: 28px; font-weight: 600; letter-spacing: 0.16em; color: var(--ink);
+      will-change: transform, opacity;
+      transition: transform 0.92s var(--ease-silk), opacity 0.58s var(--ease-ui);
+    }
+    .intro-peek {
+      position: absolute; left: 16px; right: 16px; bottom: 14px;
+      height: 86px; border-radius: 26px 26px 14px 14px;
+      background:
+        radial-gradient(640px 440px at 14% 16%, rgba(63, 214, 166, 0.24), transparent 62%),
+        radial-gradient(560px 400px at 88% 18%, rgba(59, 130, 246, 0.22), transparent 64%),
+        var(--ink-deep);
+      will-change: height, transform, border-radius;
+      transition: height 1.05s var(--ease-silk), border-radius 1.05s var(--ease-silk), transform 1.05s var(--ease-silk);
+    }
+
+    .scroll-progress {
+      position: fixed; top: 0; left: 0; right: 0; height: 2px; z-index: 220;
+      background: linear-gradient(90deg, var(--mint) 0%, var(--focus) 55%, var(--brand) 100%);
+      transform-origin: 0 50%; transform: scaleX(0); will-change: transform; pointer-events: none;
+    }
+
+    .top-header {
+      position: fixed; top: 14px; left: 50%; transform: translateX(-50%);
+      width: min(1300px, calc(100% - 32px)); height: 58px; z-index: 180;
+      padding: 0 22px; border-radius: 999px;
+      background: rgba(255, 255, 255, 0.62);
+      border: 1px solid rgba(255, 255, 255, 0.54);
+      backdrop-filter: blur(22px) saturate(180%);
+      -webkit-backdrop-filter: blur(22px) saturate(180%);
+      box-shadow:
+        0 12px 32px -14px rgba(20, 25, 35, 0.22),
+        0 1px 0 rgba(255, 255, 255, 0.78) inset;
+      display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 16px;
+      transition: background 0.3s var(--ease-ui), box-shadow 0.3s var(--ease-ui);
+    }
+    .nav-left { display: flex; align-items: center; gap: 16px; }
+    .nav-right { display: flex; align-items: center; justify-content: flex-end; gap: 16px; }
+    .nav-link {
+      color: var(--body); text-decoration: none; font-size: 13px; font-weight: 500;
+      background: none; border: 0; font-family: inherit; cursor: pointer; padding: 6px 8px; border-radius: 8px;
+      transition: color 0.2s, background 0.2s;
+    }
+    .nav-link:hover { color: var(--ink); background: var(--canvas); }
+    .nav-logo {
+      display: inline-flex; align-items: center; gap: 8px;
+      text-decoration: none; color: var(--ink); font-size: 15px; font-weight: 600; letter-spacing: 0.13em;
+    }
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+      border: 0; border-radius: 999px; font-family: inherit; font-size: 13px; font-weight: 500;
+      text-decoration: none; cursor: pointer;
+      transition: background 0.22s var(--ease-ui), color 0.22s var(--ease-ui), transform 0.16s var(--ease-ui), border-color 0.22s var(--ease-ui);
+    }
+    .btn:active { transform: scale(0.97); }
+    .btn-ink { height: 36px; padding: 0 16px; background: var(--ink); color: var(--white); }
+    .btn-ink:hover { background: var(--ink-hover); }
+    .btn-white { height: 42px; padding: 0 22px; background: var(--white); color: var(--ink); font-weight: 600; }
+    .btn-white:hover { background: var(--canvas); }
+    .btn-ghost-dark { height: 42px; padding: 0 20px; background: transparent; color: var(--white); border: 1px solid rgba(255,255,255,0.22); }
+    .btn-ghost-dark:hover { background: rgba(255,255,255,0.08); }
+
+    .slide-rail {
+      position: fixed; right: 20px; top: 50%; transform: translateY(-50%);
+      z-index: 190; display: flex; flex-direction: column; gap: 10px;
+      padding: 12px 8px; border-radius: 999px;
+      background: rgba(20, 25, 35, 0.72); border: 1px solid rgba(255, 255, 255, 0.12);
+      backdrop-filter: blur(10px);
+    }
+    .rail-dot {
+      width: 8px; height: 8px; border-radius: 999px; border: 0; padding: 0;
+      background: rgba(255, 255, 255, 0.34); cursor: pointer;
+      transition: transform 0.35s var(--ease-silk), background 0.3s var(--ease-ui), height 0.35s var(--ease-silk);
+    }
+    .rail-dot.active { height: 22px; background: var(--mint); }
+    .rail-dot:hover { background: rgba(255, 255, 255, 0.85); }
+/* =========================================================================
+       SCROLL ZOOM-OUT SLIDE DECK + UNIVERSAL SLIDE-CONTENT ZOOM-OUT / FADE-IN
+       ========================================================================= */
+    .deck-track { position: relative; height: 112vh; }
+    .deck-track.deck-last { height: auto; min-height: 100vh; }
+
+    .deck-slide {
+      position: sticky; top: 0; width: 100%; height: 100vh; min-height: 700px;
+      display: flex; align-items: center; justify-content: center;
+      overflow: hidden; transform-origin: center top;
+      will-change: transform, border-radius;
+      box-shadow: 0 -24px 64px rgba(0, 0, 0, 0.24);
+    }
+    .deck-slide::after {
+      content: ''; position: absolute; inset: 0; background: #090d14;
+      opacity: var(--dim, 0); pointer-events: none; z-index: 40; will-change: opacity;
+    }
+    .slide-inner {
+      position: relative; z-index: 5; width: 100%; max-width: 1240px;
+      margin: 0 auto; padding: 84px 32px 36px;
+    }
+    /* MONELIQ Framed Dark Hero Stage (white outer frame + rounded dark slab + alive light beam!) */
+    .hero-frame-slide {
+      background: var(--white) !important;
+      padding: 84px 16px 14px;
+      align-items: stretch;
+    }
+    .hero-framed-slab {
+      position: relative;
+      width: 100%; height: 100%;
+      border-radius: 28px;
+      background: var(--ink-deep);
+      color: var(--white);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 28px 32px 0;
+    }
+    /* Alive breathing volumetric aurora ribbon (strictly Nomino mint + electric blue) */
+    .hero-aurora {
+      position: absolute; inset: -25%; pointer-events: none; z-index: 1;
+      background:
+        radial-gradient(52% 46% at 18% 22%, rgba(63, 214, 166, 0.28), transparent 64%),
+        radial-gradient(46% 42% at 84% 24%, rgba(59, 130, 246, 0.26), transparent 64%),
+        radial-gradient(38% 36% at 50% 10%, rgba(37, 99, 235, 0.16), transparent 60%);
+      animation: auroraDrift 11s ease-in-out infinite alternate;
+      will-change: transform, opacity;
+    }
+    @keyframes auroraDrift {
+      0% { transform: translate3d(-2%, -2%, 0) scale(1); opacity: 0.88; }
+      50% { transform: translate3d(3%, 2%, 0) scale(1.06); opacity: 1; }
+      100% { transform: translate3d(-1%, 3%, 0) scale(1.02); opacity: 0.9; }
+    }
+    .hero-content-stack {
+      position: relative; z-index: 4;
+      width: 100%; max-width: 1080px; height: 100%;
+      display: flex; flex-direction: column; align-items: center;
+      gap: 12px;
+    }
+    /* Two-beat MONELIQ hero motion: headline starts dead center, glides gently to optical middle as MacBook rises! */
+    .hero-center {
+      text-align: center; max-width: 720px; margin: auto 0;
+      padding: 10px 0;
+      transform: translate3d(0, 118px, 0);
+      transition: transform 1.25s var(--ease-silk);
+    }
+    body.hero-stage-2 .hero-center { transform: translate3d(0, 0, 0); }
+
+    /* Universal Scroll-Entered Zoom-Out + Fade-In on ALL Slide Info Blocks */
+    .sr {
+      opacity: 0;
+      transform: translate3d(0, 30px, 0) scale(1.075);
+      will-change: transform, opacity;
+      transition: opacity 0.92s var(--ease-ui), transform 1.18s var(--ease-silk);
+    }
+    .deck-slide.in-view .sr {
+      opacity: 1;
+      transform: translate3d(0, 0, 0) scale(1);
+    }
+    .deck-slide.in-view .sr-1 { transition-delay: 0.04s; }
+    .deck-slide.in-view .sr-2 { transition-delay: 0.14s; }
+    .deck-slide.in-view .sr-3 { transition-delay: 0.24s; }
+    .deck-slide.in-view .sr-4 { transition-delay: 0.34s; }
+    .deck-slide.in-view .sr-5 { transition-delay: 0.44s; }
+    .deck-slide.in-view .sr-6 { transition-delay: 0.54s; }
+    .deck-slide.in-view .sr-7 { transition-delay: 0.64s; }
+
+    /* MONELIQ word-by-word headline illumination as each slide enters */
+    .sw-word {
+      display: inline-block;
+      opacity: 0.16;
+      transform: translate3d(0, 16px, 0) scale(1.04);
+      transition: opacity 0.72s var(--ease-ui), transform 0.92s var(--ease-silk);
+    }
+    .deck-slide.in-view .sw-word {
+      opacity: 1;
+      transform: translate3d(0, 0, 0) scale(1);
+    }
+
+    .theme-dark { background: var(--ink-deep); color: var(--white); }
+    .theme-canvas { background: var(--canvas); color: var(--ink); }
+    .theme-white { background: var(--white); color: var(--ink); }
+    .theme-dark::before {
+      content: ''; position: absolute; inset: 0; pointer-events: none;
+      background:
+        radial-gradient(640px 440px at 8% 14%, rgba(63, 214, 166, 0.14), transparent 64%),
+        radial-gradient(620px 420px at 92% 18%, rgba(59, 130, 246, 0.16), transparent 64%);
+    }
+
+    .eyebrow {
+      display: inline-flex; align-items: center; gap: 8px;
+      font-size: 12.5px; font-weight: 500; color: var(--good);
+    }
+    .theme-dark .eyebrow { color: var(--mint); }
+    .eyebrow i { width: 6px; height: 6px; border-radius: 999px; background: currentColor; display: inline-block; }
+
+    .h1 { margin: 14px 0 0; font-size: clamp(38px, 4.6vw, 60px); font-weight: 500; line-height: 1.04; letter-spacing: -0.035em; }
+    .h2 { margin: 12px 0 0; font-size: clamp(30px, 3.6vw, 46px); font-weight: 500; line-height: 1.08; letter-spacing: -0.03em; }
+    .lead { margin: 14px 0 0; font-size: 15.5px; line-height: 1.6; color: var(--body); max-width: 500px; }
+    .theme-dark .lead { color: rgba(255, 255, 255, 0.72); }
+
+    /* =========================================================================
+       SLIDE 01: HERO + COMPLETE REDESIGNED MACBOOK PRO 2025 DASHBOARD
+       ========================================================================= */
+    .hero-center .lead { margin-left: auto; margin-right: auto; font-size: 15px; }
+    .hero-pill {
+      display: inline-flex; align-items: center; gap: 8px;
+      padding: 5px 13px; border-radius: 999px;
+      background: rgba(255, 255, 255, 0.09); border: 1px solid rgba(255, 255, 255, 0.16);
+      font-size: 12px; font-weight: 500; color: rgba(255, 255, 255, 0.94);
+    }
+    .hero-pill i { width: 7px; height: 7px; border-radius: 999px; background: var(--mint); display: inline-block; box-shadow: 0 0 10px rgba(63, 214, 166, 0.8); }
+    .hero-actions { margin-top: 18px; display: inline-flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+
+    /* MacBook Pro 2025 rises smoothly from bottom edge on beat 2 of MONELIQ opening! */
+    .mbp-stage {
+      width: 100%;
+      max-width: 1040px;
+      margin: 0 auto -12px;
+      flex-shrink: 0;
+      perspective: 2000px;
+      opacity: 0;
+      transform: translate3d(0, 120px, 0) scale(0.95);
+      transition: opacity 1.15s var(--ease-ui), transform 1.45s var(--ease-silk);
+    }
+    body.hero-stage-2 .mbp-stage {
+      opacity: 1;
+      transform: translate3d(0, 0, 0) scale(1);
+    }
+    .mbp-lid {
+      padding: 10px 10px 0;
+      border-radius: 20px 20px 0 0;
+      background: linear-gradient(180deg, #323a4c 0%, #171c25 22%, #101216 100%);
+      box-shadow: 0 1px 0 rgba(255,255,255,0.24) inset, 0 0 0 1px rgba(255,255,255,0.12) inset, 0 -18px 56px rgba(0,0,0,0.48);
+      transform-origin: center bottom;
+      will-change: transform;
+    }
+    .mbp-bezel {
+      position: relative; border-radius: 12px 12px 0 0; background: #101216; padding: 2px 2px 0; overflow: hidden;
+    }
+    .mbp-notch {
+      position: absolute; top: 0; left: 50%; transform: translateX(-50%);
+      width: 120px; height: 17px; background: #101216; border-radius: 0 0 9px 9px; z-index: 10;
+      display: flex; align-items: center; justify-content: center; gap: 6px;
+    }
+    .mbp-notch .lens { width: 6px; height: 6px; border-radius: 999px; background: radial-gradient(circle at 35% 35%, #3b82f6, #1d2330 60%, #101216); }
+    .mbp-notch .led { width: 4px; height: 4px; border-radius: 999px; background: var(--mint); }
+
+    /* Full Complete Redesigned Unslop Dashboard Inside MacBook Pro */
+    .mbp-dash {
+      background: var(--canvas); color: var(--ink); padding: 22px 18px 18px; text-align: left;
+      display: flex; flex-direction: column; gap: 11px;
+    }
+    .md-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    .md-brand { display: inline-flex; align-items: center; gap: 8px; font-size: 13.5px; font-weight: 600; }
+    .md-brand-ic { width: 28px; height: 28px; border-radius: 999px; background: var(--ink); display: grid; place-items: center; }
+    .md-utils { display: flex; align-items: center; gap: 7px; }
+    .md-bell {
+      position: relative; width: 28px; height: 28px; border-radius: 999px; border: 1px solid var(--hair);
+      background: var(--white); display: grid; place-items: center; color: var(--ink);
+    }
+    .md-bell::after { content: ''; position: absolute; right: 6px; top: 6px; width: 5px; height: 5px; border-radius: 999px; background: var(--brand); }
+    .md-pill-sm {
+      height: 28px; padding: 0 11px; border-radius: 999px; border: 1px solid var(--hair); background: var(--white);
+      display: inline-flex; align-items: center; gap: 6px; font-size: 11px; color: var(--mute);
+    }
+    .md-zv { width: 28px; height: 28px; border-radius: 999px; background: var(--ink); color: var(--white); font-size: 10px; font-weight: 600; display: grid; place-items: center; }
+    .md-body { display: grid; grid-template-columns: 38px minmax(0, 1fr); gap: 12px; }
+    .md-rail-col { display: flex; flex-direction: column; justify-content: space-between; gap: 8px; }
+    .md-rail { width: 38px; padding: 4px; border-radius: 19px; background: var(--ink); display: flex; flex-direction: column; gap: 4px; }
+    .md-rbtn { width: 30px; height: 30px; border-radius: 15px; border: 0; background: transparent; color: #b8c0ce; display: grid; place-items: center; cursor: pointer; }
+    .md-rbtn.active { background: var(--white); color: var(--ink); }
+
+    .md-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    .md-contacts { display: inline-flex; align-items: center; gap: 5px; padding: 4px 8px; border-radius: 999px; background: var(--white); border: 1px solid var(--hair); }
+    .md-cav { position: relative; width: 24px; height: 24px; border-radius: 999px; font-size: 8.5px; font-weight: 600; display: grid; place-items: center; }
+    .md-cav i { position: absolute; right: -1px; bottom: -1px; width: 5px; height: 5px; border-radius: 999px; background: var(--mint); border: 1.5px solid var(--white); }
+
+    .md-bento { display: grid; grid-template-columns: 1.05fr 1.15fr 0.82fr; gap: 10px; }
+    .md-card { background: var(--white); border: 1px solid var(--hair); border-radius: 15px; padding: 12px 14px; display: flex; flex-direction: column; justify-content: space-between; }
+    .md-bars { display: flex; align-items: flex-end; gap: 5px; height: 38px; }
+    .md-bars span { display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 8px; color: var(--mute); }
+    .md-bars i { width: 9px; border-radius: 999px; background: var(--chip); display: block; }
+    .md-pass {
+      border-radius: 15px; padding: 12px 14px; color: var(--white);
+      background: radial-gradient(200px 140px at 88% 12%, rgba(63,214,166,0.28), transparent 60%), linear-gradient(135deg, #4b86f2 0%, #2563eb 56%, #1c46ad 100%);
+      display: flex; flex-direction: column; justify-content: space-between;
+    }
+    .md-chip-sm { width: 24px; height: 17px; border-radius: 4px; background: linear-gradient(135deg, #fdf0d5, #e6c873); }
+
+    .md-row2 { display: grid; grid-template-columns: 1.28fr 0.92fr; gap: 10px; }
+    .md-tx { display: flex; align-items: center; justify-content: space-between; font-size: 11px; padding: 6px 0; border-top: 1px solid var(--hair); }
+    .md-tx:first-of-type { border-top: 0; }
+    .md-faucet {
+      border-radius: 13px; background: var(--ink); color: var(--white);
+      padding: 10px 13px; display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    }
+
+    /* =========================================================================
+       SLIDES 02, 03, 04: HALF-PHONE HARDWARE + EXACT NOMINO MOBILE APP LAYOUTS
+       Alternating: Phone LEFT (S2) -> Phone RIGHT (S3) -> Phone LEFT (S4)
+       ========================================================================= */
+    .phone-split {
+      display: grid; grid-template-columns: minmax(0, 1.04fr) minmax(0, 0.96fr);
+      align-items: center; gap: 60px;
+    }
+    .phone-split.flip { grid-template-columns: minmax(0, 0.96fr) minmax(0, 1.04fr); }
+
+    .phone-stage {
+      position: relative;
+      height: min(585px, 69vh);
+      border-radius: 30px;
+      overflow: hidden;
+      display: flex; align-items: flex-end; justify-content: center;
+      padding: 0 28px;
+      border: 1px solid var(--hair);
+      background: linear-gradient(180deg, #ffffff 0%, #eef1f7 100%);
+      box-shadow: 0 24px 60px -28px rgba(20, 25, 35, 0.14);
+    }
+    .theme-dark .phone-stage {
+      border-color: rgba(255, 255, 255, 0.11);
+      background: linear-gradient(180deg, #1b2230 0%, #111621 100%);
+      box-shadow: 0 28px 70px -24px rgba(0, 0, 0, 0.55);
+    }
+    .theme-white .phone-stage { background: linear-gradient(180deg, #f5f6f9 0%, #eaedf4 100%); }
+
+    .stage-plate {
+      position: absolute; width: 460px; height: 460px;
+      bottom: -140px; left: 50%; transform: translateX(-50%);
+      border-radius: 999px; pointer-events: none;
+    }
+    .stage-plate.mint { background: radial-gradient(circle, rgba(63, 214, 166, 0.24) 0%, rgba(37, 99, 235, 0.08) 45%, transparent 70%); }
+    .stage-plate.blue { background: radial-gradient(circle, rgba(59, 130, 246, 0.30) 0%, rgba(63, 214, 166, 0.10) 48%, transparent 72%); }
+    .stage-plate.emerald { background: radial-gradient(circle, rgba(15, 122, 77, 0.22) 0%, rgba(63, 214, 166, 0.14) 48%, transparent 72%); }
+
+    /* Flagship Brushed-Titanium Half-Phone Chassis (Zero brand text labels!) */
+    .phone-shell {
+      position: relative; z-index: 6;
+      width: min(378px, 100%); height: 676px;
+      margin-bottom: -168px; /* Cleanly shows the upper half rising from floor */
+      padding: 9px; border-radius: 52px;
+      background: linear-gradient(145deg, #626c7f 0%, #2a3140 16%, #141923 50%, #2b3242 84%, #5c6678 100%);
+      box-shadow:
+        0 1px 0 rgba(255, 255, 255, 0.42) inset,
+        -1px 0 0 rgba(255, 255, 255, 0.18) inset,
+        1px 0 0 rgba(255, 255, 255, 0.18) inset,
+        0 34px 72px -16px rgba(10, 14, 24, 0.48);
+      will-change: transform;
+    }
+    .phone-shell::before {
+      content: ''; position: absolute; right: -3px; top: 132px;
+      width: 3px; height: 74px; border-radius: 0 3px 3px 0;
+      background: linear-gradient(180deg, #6b7589, #2b3342 50%, #5b6577);
+    }
+    .phone-shell::after {
+      content: ''; position: absolute; right: -3px; top: 224px;
+      width: 3px; height: 42px; border-radius: 0 3px 3px 0;
+      background: linear-gradient(180deg, #6b7589, #2b3342 50%, #5b6577);
+    }
+
+    .phone-oled {
+      position: relative; width: 100%; height: 100%;
+      border-radius: 44px; overflow: hidden;
+      background: var(--white); color: var(--ink);
+      border: 2.5px solid #090c11;
+      transition: background 0.45s var(--ease-ui);
+    }
+    .phone-oled.bg-welcome { background: linear-gradient(170deg, #d6f6e6 0%, #dce8ff 38%, #f7f8fb 68%); }
+    .phone-oled.bg-hero { background: linear-gradient(165deg, #d6f6e6 0%, #dce8ff 32%, #f4f5f9 62%); }
+    .phone-oled.bg-white { background: #ffffff; }
+
+    .phone-glass-sheen {
+      position: absolute; inset: 0; pointer-events: none; z-index: 20;
+      background: linear-gradient(125deg, rgba(255,255,255,0.16) 0%, rgba(255,255,255,0.02) 25%, transparent 45%);
+    }
+    .ph-earpiece {
+      position: absolute; top: 4px; left: 50%; transform: translateX(-50%);
+      width: 48px; height: 3px; border-radius: 999px; background: #1e2430; z-index: 15;
+    }
+    .ph-status {
+      position: relative; z-index: 12; height: 38px; padding: 11px 22px 0;
+      display: flex; align-items: center; justify-content: space-between;
+      font-size: 12px; font-weight: 600; color: var(--ink);
+    }
+    .ph-sys {
+      display: inline-flex; align-items: center; gap: 5px;
+      font-size: 10.5px; font-weight: 600; color: var(--ink);
+    }
+    /* Xiaomi HyperOS 2.0/3.0 sleek rounded pill battery icon beside percentage */
+    .hyper-batt {
+      display: inline-flex; align-items: center; gap: 1.5px;
+    }
+    .hyper-batt-body {
+      position: relative; width: 22px; height: 11.5px;
+      border-radius: 3.5px; border: 1.3px solid rgba(29, 35, 48, 0.72);
+      padding: 1.4px; display: flex; align-items: center;
+    }
+    .hyper-batt-fill {
+      height: 100%; width: 92%; border-radius: 1.8px;
+      background: var(--ink);
+    }
+    .hyper-batt-cap {
+      width: 1.8px; height: 5px; border-radius: 0 1.5px 1.5px 0;
+      background: rgba(29, 35, 48, 0.65);
+    }
+    .ph-punch {
+      position: absolute; top: 12px; left: 50%; transform: translateX(-50%);
+      width: 13px; height: 13px; border-radius: 999px;
+      background: radial-gradient(circle at 38% 38%, #243b6b 0%, #090c11 58%, #000000 100%);
+      box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.08);
+    }
+
+    /* EXACT REAL NOMINO MOBILE UI PRIMITIVES (from src/ui/auth-screens.tsx & app-screens.tsx) */
+    .app-screen {
+      position: relative; z-index: 10;
+      padding: 12px 20px 24px;
+      display: flex; flex-direction: column;
+      transition: opacity 0.28s var(--ease-ui), transform 0.36s var(--ease-silk);
+    }
+    .app-screen.swapping { opacity: 0; transform: translate3d(0, 8px, 0); }
+
+    .app-logo { display: inline-flex; align-items: center; gap: 9px; font-size: 21px; font-weight: 700; letter-spacing: -0.03em; color: var(--ink); }
+    .app-progress { display: flex; gap: 5px; flex: 1; }
+    .app-progress span { height: 4px; flex: 1; border-radius: 2px; background: #e5e7ee; overflow: hidden; }
+    .app-progress span.on { background: var(--ink); }
+    .app-icon-btn {
+      width: 36px; height: 36px; border-radius: 999px; border: 0;
+      background: #f1f2f6; color: var(--ink); display: grid; place-items: center;
+    }
+    .app-icon-btn.frosted { background: rgba(255, 255, 255, 0.68); }
+    .app-h1 { margin: 16px 0 0; font-size: 28px; font-weight: 600; line-height: 1.08; letter-spacing: -0.03em; color: var(--ink); }
+    .app-p { margin: 8px 0 0; font-size: 13px; line-height: 1.48; color: var(--body); }
+    .app-btn-ink {
+      height: 44px; width: 100%; border-radius: 999px; border: 0;
+      background: var(--ink); color: var(--white);
+      font-family: inherit; font-size: 13.5px; font-weight: 600;
+      display: flex; align-items: center; justify-content: center; gap: 8px;
+    }
+    .app-field {
+      height: 44px; width: 100%; border-radius: 14px; border: 1.5px solid var(--line);
+      background: var(--white); padding: 0 14px; font-size: 13.5px; color: var(--ink);
+      display: flex; align-items: center; gap: 4px;
+    }
+    .app-choice {
+      border-radius: 18px; padding: 13px 14px; text-align: left;
+      border: 1.5px solid var(--line); background: var(--white);
+    }
+    .app-choice.selected { border: 2px solid var(--focus); background: #f3f7ff; }
+    .app-pill {
+      display: inline-block; padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 600;
+    }
+    .app-pill.good { background: var(--good-soft); color: var(--good); }
+    .app-pill.brand { background: #e8f0ff; color: var(--brand); }
+    .app-pill.bad { background: var(--bad-soft); color: var(--bad); }
+    .app-pill.frosted { background: rgba(255, 255, 255, 0.75); color: var(--body); padding: 5px 11px; }
+
+    .app-avatar {
+      border-radius: 999px; display: grid; place-items: center; font-weight: 600; color: var(--ink); shrink: 0;
+    }
+
+    /* Exact StartCallView vertical billing timeline */
+    .bill-steps { list-style: none; margin: 10px 0 0; padding: 0; font-size: 12px; }
+    .bill-steps li { display: flex; gap: 10px; }
+    .bill-rail { display: flex; flex-direction: column; align-items: center; }
+    .bill-dot { width: 13px; height: 13px; border-radius: 999px; border: 2.5px solid #3b82f6; background: #fff; }
+    .bill-dot.s2 { border-color: #c9dcff; }
+    .bill-dot.s3 { border-color: #d5d8e0; }
+    .bill-line { width: 1.5px; height: 22px; background: #e5e7ee; }
+
+    /* Exact ActiveCallView pulsing rings & 3 white meter tiles & round action buttons */
+    .call-pulse-wrap { position: relative; display: grid; place-items: center; width: 76px; height: 76px; margin: 8px auto 0; }
+    .call-pulse {
+      position: absolute; width: 76px; height: 76px; border-radius: 999px; background: #ffffff;
+      opacity: 0; animation: callRipple 1.9s ease-out infinite;
+    }
+    .call-pulse.p2 { animation-delay: 0.95s; }
+    @keyframes callRipple {
+      0% { transform: scale(1); opacity: 0.6; }
+      100% { transform: scale(1.85); opacity: 0; }
+    }
+    .app-meters { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; margin-top: 14px; }
+    .app-meter { border-radius: 14px; background: var(--white); padding: 9px 6px; text-align: center; }
+    .app-meter .mk { font-size: 9px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; color: var(--mute); }
+    .app-meter .mv { margin-top: 3px; font-size: 12.5px; font-weight: 600; color: var(--ink); }
+
+    .app-round-row { display: flex; align-items: center; justify-content: center; gap: 14px; margin-top: 14px; }
+    .app-round {
+      width: 52px; height: 52px; border-radius: 999px; border: 0;
+      background: var(--white); color: var(--ink);
+      display: grid; place-items: center; cursor: pointer;
+      box-shadow: 0 8px 20px rgba(29, 35, 48, 0.10);
+      transition: background 0.2s, color 0.2s, transform 0.16s;
+    }
+    .app-round:active { transform: scale(0.92); }
+    .app-round.active { background: var(--ink); color: var(--white); }
+    .app-round.hangup { background: var(--bad); color: var(--white); }
+
+    /* Interactive Step Rows in Editorial Brief */
+    .step-list { margin-top: 24px; display: flex; flex-direction: column; gap: 10px; }
+    .step-btn {
+      position: relative; overflow: hidden;
+      width: 100%; text-align: left; padding: 14px 18px; border-radius: 16px;
+      border: 1px solid var(--hair); background: var(--white); color: var(--ink);
+      font-family: inherit; cursor: pointer;
+      display: grid; grid-template-columns: 42px minmax(0, 1fr); align-items: center; gap: 14px;
+      transition: border-color 0.28s var(--ease-ui), background 0.28s var(--ease-ui), transform 0.35s var(--ease-silk), box-shadow 0.32s var(--ease-ui);
+    }
+    .step-btn:hover { border-color: var(--line); }
+    .step-btn.active { border-color: var(--brand); background: var(--brand-soft); box-shadow: 0 8px 24px -14px rgba(37, 99, 235, 0.35); }
+    .theme-dark .step-btn { background: rgba(255, 255, 255, 0.045); border-color: rgba(255, 255, 255, 0.10); color: var(--white); }
+    .theme-dark .step-btn:hover { background: rgba(255, 255, 255, 0.075); }
+    .theme-dark .step-btn.active { border-color: var(--mint); background: rgba(63, 214, 166, 0.12); box-shadow: 0 10px 28px -14px rgba(63, 214, 166, 0.35); }
+
+    /* Left-hand sculpted studio medallions (layered gradients, specular rims, depth) */
+    .step-logo {
+      width: 42px; height: 42px; border-radius: 13px;
+      display: grid; place-items: center; flex-shrink: 0;
+      background: transparent;
+      transition: transform 0.42s var(--ease-silk), filter 0.32s var(--ease-ui);
+    }
+    .step-logo svg { display: block; width: 40px; height: 40px; }
+    .step-btn.active .step-logo { transform: scale(1.07) translateY(-1px); }
+    .step-logo.coin {
+      border-radius: 999px;
+      filter: drop-shadow(0 6px 14px rgba(39, 117, 202, 0.42));
+    }
+    .step-logo.med-google {
+      border-radius: 999px;
+      filter: drop-shadow(0 6px 14px rgba(29, 35, 48, 0.14));
+    }
+    .step-logo.med-blue {
+      filter: drop-shadow(0 7px 16px rgba(37, 99, 235, 0.36));
+    }
+    .step-logo.med-mint {
+      filter: drop-shadow(0 7px 16px rgba(16, 185, 129, 0.36));
+    }
+    .step-logo.med-obsidian {
+      filter: drop-shadow(0 7px 16px rgba(20, 25, 35, 0.34));
+    }
+
+    /* Android 14+ automatic download button */
+    .btn-android {
+      background: linear-gradient(135deg, #3fd6a6 0%, #10b981 100%);
+      color: #08231a; font-weight: 600;
+      box-shadow: 0 10px 28px -10px rgba(63, 214, 166, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.42);
+    }
+    .btn-android:hover {
+      background: linear-gradient(135deg, #5be3b8 0%, #17c98f 100%);
+      transform: translateY(-1px);
+    }
+    .nav-dl {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 7px 13px; border-radius: 999px;
+      background: rgba(63, 214, 166, 0.16); color: #0b6b43;
+      border: 1px solid rgba(15, 122, 77, 0.18);
+      font-size: 12.5px; font-weight: 600; text-decoration: none;
+      transition: background 0.2s, transform 0.2s;
+    }
+    .nav-dl:hover { background: rgba(63, 214, 166, 0.26); transform: translateY(-0.5px); }
+
+    /* Sleek animated autoplay progress hairline along bottom of active step */
+    .step-btn::after {
+      content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 2px;
+      background: linear-gradient(90deg, var(--brand), var(--mint));
+      transform-origin: left center; transform: scaleX(0); opacity: 0;
+      pointer-events: none;
+    }
+    .theme-dark .step-btn::after {
+      background: linear-gradient(90deg, var(--mint), #60a5fa);
+    }
+    .step-btn.active.auto-run::after {
+      opacity: 1;
+      animation: stepFill var(--step-dur, 3200ms) linear forwards;
+    }
+    @keyframes stepFill {
+      from { transform: scaleX(0); }
+      to { transform: scaleX(1); }
+    }
+
+    .step-btn strong { display: block; font-size: 14px; font-weight: 600; }
+    .step-btn span:not(.step-logo) { display: block; margin-top: 2px; font-size: 12.5px; color: var(--mute); }
+    .theme-dark .step-btn span:not(.step-logo) { color: rgba(255, 255, 255, 0.65); }
+
+    /* =========================================================================
+       SLIDE 05: SCULPTED STUDIO VOICE PASS + INTERACTIVE CHART
+       ========================================================================= */
+    .craft-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: 44px; align-items: center; }
+    .pass-stage { perspective: 1400px; padding: 34px 28px; border-radius: 28px; background: var(--white); border: 1px solid var(--hair); display: grid; place-items: center; }
+    .studio-pass {
+      position: relative; width: 100%; max-width: 440px; aspect-ratio: 1.586 / 1;
+      border-radius: 24px; padding: 26px 28px; color: var(--white);
+      background: radial-gradient(360px 260px at 88% 12%, rgba(63, 214, 166, 0.28), transparent 62%), linear-gradient(135deg, #518df5 0%, #2563eb 52%, #193e9c 100%);
+      box-shadow: 0 1px 0 rgba(255, 255, 255, 0.35) inset, 0 -1px 0 rgba(10, 20, 50, 0.35) inset, 0 28px 60px -20px rgba(29, 78, 216, 0.42);
+      display: flex; flex-direction: column; justify-content: space-between; overflow: hidden;
+      transform-style: preserve-3d; will-change: transform; cursor: pointer;
+    }
+    .studio-pass::before {
+      content: ''; position: absolute; inset: 0; pointer-events: none;
+      background: radial-gradient(340px 240px at var(--mx, 30%) var(--my, 20%), rgba(255,255,255,0.22), transparent 60%);
+    }
+    .emv-chip { width: 46px; height: 34px; border-radius: 8px; background: linear-gradient(135deg, #fdf0d5 0%, #e6c873 100%); border: 1px solid rgba(29, 35, 48, 0.16); position: relative; }
+    .emv-chip::before { content: ''; position: absolute; inset: 6px; border: 1px solid rgba(29, 35, 48, 0.22); border-radius: 3px; }
+
+    .chart-card { border-radius: 24px; background: var(--white); border: 1px solid var(--hair); padding: 24px; }
+    .range-pills { display: inline-flex; gap: 4px; background: var(--canvas); padding: 3px; border-radius: 999px; }
+    .range-btn { border: 0; background: transparent; padding: 5px 12px; border-radius: 999px; font-family: inherit; font-size: 11.5px; font-weight: 500; color: var(--mute); cursor: pointer; }
+    .range-btn.active { background: var(--ink); color: var(--white); }
+    .svg-chart { width: 100%; height: 184px; margin-top: 14px; display: block; }
+    .svg-chart path { transition: d 0.72s var(--ease-silk); }
+
+    /* =========================================================================
+       SLIDE 06: ROLLING NUMBERS + PLAIN-ENGLISH SAFETY TABS
+       ========================================================================= */
+    .kpi-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; margin-top: 26px; }
+    .kpi-card { border-radius: 20px; background: var(--canvas); border: 1px solid var(--hair); padding: 22px 20px; }
+    .kpi-num { font-size: clamp(32px, 3.2vw, 44px); font-weight: 600; letter-spacing: -0.035em; line-height: 1; color: var(--ink); }
+    .kpi-desc { margin-top: 8px; font-size: 13px; line-height: 1.5; color: var(--mute); }
+
+    .trust-tabs-wrap { display: flex; justify-content: flex-start; margin-top: 30px; margin-bottom: 18px; }
+    .trust-tabs { position: relative; display: inline-flex; flex-wrap: wrap; gap: 8px; border-bottom: 1.5px solid var(--hair); }
+    .trust-underline { position: absolute; bottom: -1.5px; left: 0; height: 2px; background: var(--ink); transition: transform 0.52s var(--ease-silk), width 0.52s var(--ease-silk); }
+    .trust-tab { padding: 10px 16px; border: 0; background: transparent; color: var(--mute); font-family: inherit; font-size: 13.5px; font-weight: 500; cursor: pointer; }
+    .trust-tab.active { color: var(--ink); font-weight: 600; }
+    .trust-box { border-radius: 24px; background: var(--canvas); border: 1px solid var(--hair); padding: 30px 34px; display: grid; grid-template-columns: 1.25fr 0.75fr; gap: 32px; align-items: center; }
+    .trust-copy, .trust-stats { transition: opacity 0.3s var(--ease-ui), transform 0.42s var(--ease-silk); }
+    .trust-copy.swapping, .trust-stats.swapping { opacity: 0; transform: translate3d(0, 10px, 0); }
+    .trust-stats { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
+    .trust-stat { border-radius: 16px; background: var(--white); border: 1px solid var(--hair); padding: 16px; }
+    .trust-stat strong { display: block; font-size: 22px; font-weight: 600; color: var(--good); }
+    .trust-stat.blue strong { color: var(--brand); }
+    .trust-stat span { display: block; margin-top: 4px; font-size: 12px; color: var(--mute); }
+
+    /* =========================================================================
+       SLIDE 07: TRANSPARENT RATES + FOOTER
+       ========================================================================= */
+    .pricing-toggle { display: inline-flex; padding: 4px; border-radius: 999px; background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.12); margin-top: 20px; }
+    .pt-btn { border: 0; background: transparent; color: rgba(255,255,255,0.72); padding: 8px 18px; border-radius: 999px; font-family: inherit; font-size: 13px; font-weight: 500; cursor: pointer; }
+    .pt-btn.active { background: var(--white); color: var(--ink); font-weight: 600; }
+    .pricing-grid { margin-top: 30px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+    .price-col { border-radius: 22px; padding: 26px; background: rgba(255,255,255,0.045); border: 1px solid rgba(255,255,255,0.10); display: flex; flex-direction: column; justify-content: space-between; min-height: 236px; }
+    .price-col.featured { background: rgba(255,255,255,0.08); border-color: rgba(63, 214, 166, 0.36); }
+    .price-val { font-size: 30px; font-weight: 600; letter-spacing: -0.03em; margin: 12px 0 6px; }
+    .price-note { font-size: 13px; line-height: 1.55; color: rgba(255,255,255,0.68); margin: 0 0 18px; }
+    .deck-foot { margin-top: 36px; padding-top: 22px; border-top: 1px solid rgba(255,255,255,0.10); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; font-size: 12.5px; color: rgba(255,255,255,0.56); }
+    .deck-foot a { color: rgba(255,255,255,0.72); text-decoration: none; }
+    .deck-foot a:hover { color: var(--white); }
+
+    @media (max-width: 980px) {
+      .deck-track { height: auto; }
+      .deck-slide { position: relative; height: auto; min-height: auto; }
+      .slide-hero-inner { height: auto; }
+      .phone-split, .phone-split.flip, .craft-split, .trust-box, .md-row2 { grid-template-columns: 1fr; gap: 28px; }
+      .kpi-4, .pricing-grid, .md-bento { grid-template-columns: 1fr; }
+      .slide-rail, .nav-left { display: none; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- MONELIQ 00:00–00:02 Opening Stage (White screen + centered NOMINO + peeking dark hero slab) -->
+  <div class="intro-stage" id="intro-stage" aria-hidden="true">
+    <div class="intro-wordmark">
+      <svg width="32" height="32" viewBox="0 0 36 36" fill="none">
+        <rect width="36" height="36" rx="18" fill="#1d2330"/>
+        <path d="M9 18h3M15 12v12M21 8v20M27 14v8" stroke="#3fd6a6" stroke-width="2.8" stroke-linecap="round"/>
+      </svg>
+      NOMINO
+    </div>
+    <div class="intro-peek"></div>
+  </div>
+  <div class="scroll-progress" id="scroll-progress" aria-hidden="true"></div>
+
+  <!-- Minimal Floating Centered-Brand Header -->
+  <header class="top-header">
+    <nav class="nav-left" aria-label="Slide sections">
+      <button type="button" class="nav-link" data-goto="1">Onboarding</button>
+      <button type="button" class="nav-link" data-goto="2">Calling</button>
+      <button type="button" class="nav-link" data-goto="3">Live Audio</button>
+      <button type="button" class="nav-link" data-goto="4">Voice Pass</button>
+    </nav>
+    <a href="#slide-0" class="nav-logo" data-goto="0">
+      <svg width="24" height="24" viewBox="0 0 36 36" fill="none">
+        <rect width="36" height="36" rx="18" fill="#1d2330"/>
+        <path d="M9 18h3M15 12v12M21 8v20M27 14v8" stroke="#3fd6a6" stroke-width="2.8" stroke-linecap="round"/>
+      </svg>
+      NOMINO
+    </a>
+    <div class="nav-right">
+      <button type="button" class="nav-link" data-goto="5">Safety</button>
+      <button type="button" class="nav-link" data-goto="6">Rates</button>
+      <a href="/downloads/Nomino-Android-14.apk" download="Nomino-Android-14.apk" class="nav-dl" title="Download Nomino for Android 14 and above">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M17.523 15.341a.999.999 0 1 1 0-1.999.999.999 0 0 1 0 1.999m-11.046 0a.999.999 0 1 1 0-1.999.999.999 0 0 1 0 1.999m11.405-6.02 1.997-3.46a.416.416 0 0 0-.152-.567.416.416 0 0 0-.568.152L17.136 8.95a12.164 12.164 0 0 0-10.272 0L4.841 5.446a.416.416 0 0 0-.568-.152.416.416 0 0 0-.152.567l1.997 3.46C2.688 11.186.343 14.658 0 18.761h24c-.343-4.103-2.688-7.575-6.118-9.44"/></svg>
+        Android 14+
+      </a>
+      <a href="/app" class="btn btn-ink">Open Dashboard</a>
+    </div>
+  </header>
+
+  <!-- Right-Edge Slide Deck Indicator -->
+  <nav class="slide-rail" aria-label="Slide progress">
+    <button type="button" class="rail-dot active" data-goto="0" title="01 · Hero"></button>
+    <button type="button" class="rail-dot" data-goto="1" title="02 · Onboarding"></button>
+    <button type="button" class="rail-dot" data-goto="2" title="03 · Initiating a Call"></button>
+    <button type="button" class="rail-dot" data-goto="3" title="04 · Live Call"></button>
+    <button type="button" class="rail-dot" data-goto="4" title="05 · Voice Pass & Analytics"></button>
+    <button type="button" class="rail-dot" data-goto="5" title="06 · Numbers & Safety"></button>
+    <button type="button" class="rail-dot" data-goto="6" title="07 · Rates"></button>
+  </nav>
+
+<!-- =========================================================================
+       SLIDE 01: MONELIQ FRAMED DARK HERO + ALIVE AURORA + CENTERED HEADLINE + MACBOOK
+       ========================================================================= -->
+  <div class="deck-track" data-slide-idx="0" id="slide-0" style="z-index: 1;">
+    <section class="deck-slide hero-frame-slide">
+      <div class="hero-framed-slab">
+        <div class="hero-aurora" aria-hidden="true"></div>
+        <div class="hero-content-stack">
+          <div class="hero-center">
+            <span class="hero-pill sr sr-1"><i></i> Live on Arc Testnet</span>
+            <h1 class="h1 split-words sr sr-2">Your voice is<br/>where you are</h1>
+            <p class="lead sr sr-3">Encrypted peer-to-peer voice calls between Nomino IDs and wallets. Call saved contacts free, or settle quietly per second in Arc USDC.</p>
+            <div class="hero-actions sr sr-4">
+              <a href="/app" class="btn btn-white">Open Nomino account</a>
+              <button type="button" class="btn btn-ghost-dark" data-goto="1">See mobile walkthrough</button>
+            </div>
+          </div>
+
+          <!-- Complete Space Black MacBook Pro 2025 Dashboard (rises smoothly on beat 2) -->
+          <div class="mbp-stage">
+          <div class="mbp-lid" id="mbp-lid">
+            <div class="mbp-bezel">
+              <div class="mbp-notch"><span class="lens"></span><span class="led"></span></div>
+              <div class="mbp-dash">
+                <div class="md-top">
+                  <div class="md-brand">
+                    <span class="md-brand-ic">
+                      <svg width="16" height="16" viewBox="0 0 36 36" fill="none">
+                        <path d="M9 18h3M15 12v12M21 8v20M27 14v8" stroke="#3fd6a6" stroke-width="3.2" stroke-linecap="round"/>
+                      </svg>
+                    </span>
+                    Nomino
+                  </div>
+                  <div class="md-utils">
+                    <span class="md-bell" aria-hidden="true">
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+                    </span>
+                    <span class="md-pill-sm">
+                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#5f6672" stroke-width="1.8"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
+                      Search calls
+                    </span>
+                    <span class="md-pill-sm" style="background:var(--ink);color:#fff;border-color:var(--ink);font-weight:500;">New call</span>
+                    <span class="md-zv">ZV</span>
+                  </div>
+                </div>
+
+                <div class="md-body">
+                  <div class="md-rail-col">
+                    <div class="md-rail">
+                      <button type="button" class="md-rbtn active" aria-label="Overview">
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>
+                      </button>
+                      <button type="button" class="md-rbtn" aria-label="Calls">
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+                      </button>
+                      <button type="button" class="md-rbtn" aria-label="Contacts">
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg>
+                      </button>
+                      <button type="button" class="md-rbtn" aria-label="Wallet">
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 12V7H5a2 2 0 0 1 0-4h14v4"/><path d="M3 5v14a2 2 0 0 0 2 2h16v-5"/></svg>
+                      </button>
+                    </div>
+                    <div class="md-rail">
+                      <button type="button" class="md-rbtn" aria-label="Account">
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4"/></svg>
+                      </button>
+                    </div>
+                  </div>
+
+                  <div style="display:flex;flex-direction:column;gap:10px;min-width:0;">
+                    <div class="md-head">
+                      <div>
+                        <div style="font-size:18px;font-weight:600;letter-spacing:-0.025em;">Overview, <span style="color:var(--brand);">@zenvee</span></div>
+                        <div style="font-size:10px;color:var(--mute);">Manage your voice calls and Arc USDC balance</div>
+                      </div>
+                      <div class="md-contacts" aria-label="Quick contacts">
+                        <span class="md-cav" style="background:var(--brand-soft);color:var(--brand);">LK<i></i></span>
+                        <span class="md-cav" style="background:var(--good-soft);color:var(--good);">LR<i></i></span>
+                        <span class="md-cav" style="background:var(--chip);color:var(--ink);">AD</span>
+                        <span class="md-cav" style="background:#e1ebff;color:var(--brand);">KN<i></i></span>
+                        <span class="md-cav" style="background:#e4f7ee;color:var(--good);">JO</span>
+                      </div>
+                    </div>
+
+                    <!-- Row 2: 3-column bento (Wallet Balance + 5-bar chart · Voice Pass · Call Mix 180° gauge) -->
+                    <div class="md-bento">
+                      <div class="md-card">
+                        <div style="display:flex;justify-content:space-between;font-size:10.5px;color:var(--mute);"><span>Wallet Balance</span><span style="color:var(--good);font-weight:600;">Ready</span></div>
+                        <div class="tabular" style="font-size:19px;font-weight:600;margin-top:2px;">24.60 USDC</div>
+                        <div style="display:flex;justify-content:space-between;align-items:flex-end;margin-top:6px;">
+                          <span class="mono" style="font-size:9.5px;color:var(--good);font-weight:600;">+14% vs week</span>
+                          <div class="md-bars">
+                            <span><i style="height:14px;"></i>M</span>
+                            <span><i style="height:10px;"></i>T</span>
+                            <span><i style="height:28px;background:var(--brand);"></i>W</span>
+                            <span><i style="height:20px;"></i>T</span>
+                            <span><i style="height:32px;background:var(--mint);"></i>F</span>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div class="md-pass">
+                        <div style="display:flex;justify-content:space-between;align-items:center;font-size:8.5px;letter-spacing:0.08em;opacity:0.9;">
+                          <span>NOMINO VOICE PASS</span><span>)))</span>
+                        </div>
+                        <div style="display:flex;align-items:center;gap:10px;margin:6px 0;">
+                          <span class="md-chip-sm"></span>
+                          <span class="mono" style="font-size:12.5px;font-weight:500;letter-spacing:0.05em;">J2M0 · R1AF · B3EW</span>
+                        </div>
+                        <div style="display:flex;justify-content:space-between;align-items:flex-end;">
+                          <div>
+                            <div style="font-size:8.5px;opacity:0.78;">$0.00006/min</div>
+                            <div style="font-size:10.5px;font-weight:600;">@zenvee</div>
+                          </div>
+                          <svg width="26" height="16" viewBox="0 0 42 26" fill="none"><circle cx="15" cy="13" r="11" fill="#3fd6a6" fill-opacity="0.92"/><circle cx="27" cy="13" r="11" fill="#ffffff" fill-opacity="0.72"/></svg>
+                        </div>
+                      </div>
+
+                      <div class="md-card">
+                        <div style="display:flex;justify-content:space-between;font-size:10.5px;color:var(--mute);"><span>Call Mix</span><span>Free</span></div>
+                        <div style="position:relative;display:grid;place-items:center;margin-top:4px;">
+                          <svg width="118" height="62" viewBox="0 0 188 100" fill="none">
+                            <path d="M18 90 A 76 76 0 0 1 170 90" stroke="#eceef3" stroke-width="14" stroke-linecap="round"/>
+                            <path d="M18 90 A 76 76 0 0 1 112 16" stroke="#2563eb" stroke-width="14" stroke-linecap="round"/>
+                            <path d="M126 20 A 76 76 0 0 1 158 49" stroke="#3fd6a6" stroke-width="14" stroke-linecap="round"/>
+                            <path d="M164 62 A 76 76 0 0 1 169 78" stroke="#e6c873" stroke-width="14" stroke-linecap="round"/>
+                          </svg>
+                          <strong class="tabular" style="position:absolute;bottom:2px;font-size:14px;">90%</strong>
+                        </div>
+                      </div>
+                    </div>
+
+                    <!-- Row 3: Recent Calls + Spent & Earned + Dark Faucet Bar -->
+                    <div class="md-row2">
+                      <div class="md-card">
+                        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+                          <strong style="font-size:11.5px;">Recent Calls</strong>
+                          <span style="font-size:9.5px;color:var(--mute);">All · Outgoing · Incoming</span>
+                        </div>
+                        <div class="md-tx">
+                          <div style="display:flex;align-items:center;gap:8px;"><span class="md-cav" style="background:var(--brand-soft);color:var(--brand);">LK</span><div><strong>@luka</strong> <span style="color:var(--mute);margin-left:4px;">Saved · 04:18</span></div></div>
+                          <span class="mono" style="color:var(--good);font-weight:600;">Free</span>
+                        </div>
+                        <div class="md-tx">
+                          <div style="display:flex;align-items:center;gap:8px;"><span class="md-cav" style="background:var(--good-soft);color:var(--good);">LR</span><div><strong>@lara</strong> <span style="color:var(--mute);margin-left:4px;">Outgoing · 06:42</span></div></div>
+                          <span class="mono" style="font-weight:600;">-0.27 USDC</span>
+                        </div>
+                      </div>
+                      <div style="display:flex;flex-direction:column;gap:8px;">
+                        <div class="md-card" style="padding:10px 13px;">
+                          <div style="display:flex;justify-content:space-between;font-size:10.5px;"><strong>Spent & Earned</strong><span class="mono" style="color:var(--mute);">60% / 40%</span></div>
+                          <div style="display:flex;gap:5px;margin-top:8px;height:10px;">
+                            <span style="flex:6;border-radius:999px;background:#7096e8;"></span>
+                            <span style="flex:4;border-radius:999px;background:#e6c873;"></span>
+                          </div>
+                        </div>
+                        <div class="md-faucet">
+                          <div><div style="font-size:11px;font-weight:600;">Need test USDC?</div><div style="font-size:9.5px;opacity:0.7;">Top up on Arc Testnet</div></div>
+                          <span style="padding:5px 10px;border-radius:999px;background:#fff;color:var(--ink);font-size:10px;font-weight:600;">Get USDC</span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- =========================================================================
+       SLIDE 02: HALF-PHONE LEFT (EXACT NOMINO ONBOARDING) · INFO RIGHT
+       ========================================================================= -->
+  <div class="deck-track" data-slide-idx="1" id="slide-1" style="z-index: 2;">
+    <section class="deck-slide theme-canvas">
+      <div class="slide-inner">
+        <div class="phone-split">
+          <!-- LEFT: Half-Phone showing EXACT Nomino Onboarding Views (Welcome -> Username -> WalletSetup) -->
+          <div class="phone-stage sr sr-1">
+            <div class="stage-plate mint"></div>
+            <div class="phone-shell" id="xm-phone-1">
+              <div class="phone-oled bg-welcome" id="ob-oled">
+                <div class="phone-glass-sheen"></div>
+                <div class="ph-earpiece"></div>
+                <div class="ph-status">
+                  <span class="tabular">9:41</span>
+                  <span class="ph-punch"></span>
+                  <span class="ph-sys">
+                    <span style="font-size:9.5px;letter-spacing:-0.02em;">5G</span>
+                    <svg width="13" height="10" viewBox="0 0 14 10" fill="currentColor" aria-hidden="true"><rect x="0" y="6.5" width="2.2" height="3.5" rx="0.8"/><rect x="3.5" y="4.5" width="2.2" height="5.5" rx="0.8"/><rect x="7" y="2.3" width="2.2" height="7.7" rx="0.8"/><rect x="10.5" y="0" width="2.2" height="10" rx="0.8"/></svg>
+                    <span class="tabular" style="font-size:10.5px;">94%</span>
+                    <span class="hyper-batt" aria-hidden="true"><span class="hyper-batt-body"><span class="hyper-batt-fill" style="width:94%;"></span></span><span class="hyper-batt-cap"></span></span>
+                  </span>
+                </div>
+                <div class="app-screen" id="ob-screen">
+                  <!-- Dynamically renders exact WelcomeView / UsernameView / WalletSetupView -->
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- RIGHT: Brief Information (zoom-out + fade-in staggered per item) -->
+          <div>
+            <span class="eyebrow sr sr-1"><i></i> 01 · Onboarding phases</span>
+            <h2 class="h2 split-words sr sr-2">From sign-in to a private voice line in 20 seconds</h2>
+            <p class="lead sr sr-3">No seed phrases to write down and no phone number exposed. Step through the exact Nomino mobile onboarding screens.</p>
+            <div class="step-list" role="tablist" aria-label="Onboarding phases">
+              <button type="button" class="step-btn active sr sr-4" data-ob-phase="0">
+                <span class="step-logo med-google" aria-hidden="true">
+                  <svg viewBox="0 0 40 40" fill="none" xmlns="http://www.w3.org/2000/svg">
+                    <defs>
+                      <linearGradient id="g-bg-1" x1="4" y1="2" x2="36" y2="38" gradientUnits="userSpaceOnUse"><stop stop-color="#FFFFFF"/><stop offset="1" stop-color="#EEF2F9"/></linearGradient>
+                    </defs>
+                    <circle cx="20" cy="20" r="19" fill="url(#g-bg-1)" stroke="#DCE3F0" stroke-width="1.2"/>
+                    <ellipse cx="20" cy="10" rx="12" ry="6" fill="#FFFFFF" fill-opacity="0.7"/>
+                    <g transform="translate(10.5 10.2) scale(0.074)">
+                      <path fill="#4285F4" d="M255.878 133.451c0-10.734-.871-18.567-2.756-26.69H130.55v48.448h71.947c-1.45 12.04-9.283 30.172-26.69 42.356l-.244 1.622 38.755 30.023 2.685.268c24.659-22.774 38.875-56.282 38.875-96.027"/>
+                      <path fill="#34A853" d="M130.55 261.1c35.248 0 64.839-11.605 86.453-31.622l-41.196-31.913c-11.024 7.688-25.82 13.055-45.257 13.055-34.523 0-63.824-22.773-74.269-54.25l-1.531.13-40.298 31.187-.527 1.465C35.393 231.798 79.49 261.1 130.55 261.1"/>
+                      <path fill="#FBBC05" d="M56.281 156.37c-2.756-8.123-4.351-16.827-4.351-25.82 0-8.994 1.595-17.697 4.206-25.82l-.073-1.73L15.26 71.312l-1.335.635C5.077 89.644 0 109.517 0 130.55s5.077 40.905 13.925 58.602z"/>
+                      <path fill="#EB4335" d="M130.55 50.479c24.514 0 41.05 10.589 50.479 19.438l36.844-35.974C195.245 12.91 165.798 0 130.55 0 79.49 0 35.393 29.301 13.925 71.947l42.211 32.783c10.59-31.477 39.891-54.251 74.414-54.251"/>
+                    </g>
+                  </svg>
+                </span>
+                <div><strong>Sign in with Google or email</strong><span>Welcome screen with one-tap Google sign-in or 6-digit email code</span></div>
+              </button>
+              <button type="button" class="step-btn sr sr-5" data-ob-phase="1">
+                <span class="step-logo med-blue" aria-hidden="true">
+                  <svg viewBox="0 0 40 40" fill="none" xmlns="http://www.w3.org/2000/svg">
+                    <defs>
+                      <linearGradient id="id-bg-1" x1="3" y1="2" x2="37" y2="38" gradientUnits="userSpaceOnUse"><stop stop-color="#38BDF8"/><stop offset="0.52" stop-color="#2563EB"/><stop offset="1" stop-color="#1E3A8A"/></linearGradient>
+                      <linearGradient id="id-gl-1" x1="8" y1="4" x2="28" y2="24" gradientUnits="userSpaceOnUse"><stop stop-color="#FFFFFF" stop-opacity="0.45"/><stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/></linearGradient>
+                    </defs>
+                    <rect x="1" y="1" width="38" height="38" rx="12" fill="url(#id-bg-1)"/>
+                    <rect x="1.6" y="1.6" width="36.8" height="36.8" rx="11.4" stroke="url(#id-gl-1)" stroke-width="1.2"/>
+                    <rect x="8.5" y="10.5" width="23" height="19" rx="5.5" fill="#FFFFFF" fill-opacity="0.18" stroke="#FFFFFF" stroke-opacity="0.32" stroke-width="1"/>
+                    <circle cx="19.5" cy="20" r="3.2" stroke="#FFFFFF" stroke-width="2.2"/>
+                    <path d="M22.7 16.8v3.6a2.3 2.3 0 0 0 4.6 0v-.4a7.8 7.8 0 1 0-3.1 6.2" stroke="#FFFFFF" stroke-width="2.1" stroke-linecap="round"/>
+                    <circle cx="30" cy="11" r="4.2" fill="#3FD6A6" stroke="#1E3A8A" stroke-width="1.4"/>
+                    <path d="M28.2 11l1.2 1.2 2.4-2.4" stroke="#08231A" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+                  </svg>
+                </span>
+                <div><strong>Choose your unique @username</strong><span>Live availability check plus your typo-checked 12-char Nomino ID</span></div>
+              </button>
+              <button type="button" class="step-btn sr sr-6" data-ob-phase="2">
+                <span class="step-logo coin" aria-hidden="true">
+                  <svg viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg">
+                    <defs>
+                      <linearGradient id="usdc-sheen-1" x1="6" y1="2" x2="26" y2="28" gradientUnits="userSpaceOnUse"><stop stop-color="#3B8AE0"/><stop offset="0.55" stop-color="#2775CA"/><stop offset="1" stop-color="#1B569D"/></linearGradient>
+                    </defs>
+                    <g fill="none">
+                      <circle fill="url(#usdc-sheen-1)" cx="16" cy="16" r="16"/>
+                      <circle cx="16" cy="16" r="15.2" stroke="#FFFFFF" stroke-opacity="0.28" stroke-width="1.2"/>
+                      <g fill="#FFF">
+                        <path d="M20.022 18.124c0-2.124-1.28-2.852-3.84-3.156-1.828-.243-2.193-.728-2.193-1.578 0-.85.61-1.396 1.828-1.396 1.097 0 1.707.364 2.011 1.275a.458.458 0 00.427.303h.975a.416.416 0 00.427-.425v-.06a3.04 3.04 0 00-2.743-2.489V9.142c0-.243-.183-.425-.487-.486h-.915c-.243 0-.426.182-.487.486v1.396c-1.829.242-2.986 1.456-2.986 2.974 0 2.002 1.218 2.791 3.778 3.095 1.707.303 2.255.668 2.255 1.639 0 .97-.853 1.638-2.011 1.638-1.585 0-2.133-.667-2.316-1.578-.06-.242-.244-.364-.427-.364h-1.036a.416.416 0 00-.426.425v.06c.243 1.518 1.219 2.61 3.23 2.914v1.457c0 .242.183.425.487.485h.915c.243 0 .426-.182.487-.485V21.34c1.829-.303 3.047-1.578 3.047-3.217z"/>
+                        <path d="M12.892 24.497c-4.754-1.7-7.192-6.98-5.424-11.653.914-2.55 2.925-4.491 5.424-5.402.244-.121.365-.303.365-.607v-.85c0-.242-.121-.424-.365-.485-.061 0-.183 0-.244.06a10.895 10.895 0 00-7.13 13.717c1.096 3.4 3.717 6.01 7.13 7.102.244.121.488 0 .548-.243.061-.06.061-.122.061-.243v-.85c0-.182-.182-.424-.365-.546zm6.46-18.936c-.244-.122-.488 0-.548.242-.061.061-.061.122-.061.243v.85c0 .243.182.485.365.607 4.754 1.7 7.192 6.98 5.424 11.653-.914 2.55-2.925 4.491-5.424 5.402-.244.121-.365.303-.365.607v.85c0 .242.121.424.365.485.061 0 .183 0 .244-.06a10.895 10.895 0 007.13-13.717c-1.096-3.46-3.778-6.07-7.13-7.162z"/>
+                      </g>
+                    </g>
+                  </svg>
+                </span>
+                <div><strong>Set up your Arc USDC wallet</strong><span>Create an embedded wallet in seconds or import an existing EVM key</span></div>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- =========================================================================
+       SLIDE 03: BRIEF INFO LEFT · HALF-PHONE RIGHT (EXACT StartCallView -> Calling)
+       ========================================================================= -->
+  <div class="deck-track" data-slide-idx="2" id="slide-2" style="z-index: 3;">
+    <section class="deck-slide theme-dark">
+      <div class="slide-inner">
+        <div class="phone-split flip">
+          <!-- LEFT: Brief Information + Interactive Dial Controls (each row enters on scroll) -->
+          <div>
+            <span class="eyebrow sr sr-1"><i></i> 02 · Initiating a call</span>
+            <h2 class="h2 split-words sr sr-2">Pick a handle, lock your budget, and ring in one tap</h2>
+            <p class="lead sr sr-3">Before a call starts, Nomino verifies the handle and wallet on-device, shows the exact per-minute rate, and outlines every billing step clearly.</p>
+            <div class="step-list">
+              <button type="button" class="step-btn active sr sr-4" data-dial-mode="paid">
+                <span class="step-logo coin" aria-hidden="true">
+                  <svg viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg">
+                    <defs>
+                      <linearGradient id="usdc-sheen-2" x1="6" y1="2" x2="26" y2="28" gradientUnits="userSpaceOnUse"><stop stop-color="#3B8AE0"/><stop offset="0.55" stop-color="#2775CA"/><stop offset="1" stop-color="#1B569D"/></linearGradient>
+                    </defs>
+                    <g fill="none">
+                      <circle fill="url(#usdc-sheen-2)" cx="16" cy="16" r="16"/>
+                      <circle cx="16" cy="16" r="15.2" stroke="#FFFFFF" stroke-opacity="0.32" stroke-width="1.2"/>
+                      <g fill="#FFF">
+                        <path d="M20.022 18.124c0-2.124-1.28-2.852-3.84-3.156-1.828-.243-2.193-.728-2.193-1.578 0-.85.61-1.396 1.828-1.396 1.097 0 1.707.364 2.011 1.275a.458.458 0 00.427.303h.975a.416.416 0 00.427-.425v-.06a3.04 3.04 0 00-2.743-2.489V9.142c0-.243-.183-.425-.487-.486h-.915c-.243 0-.426.182-.487.486v1.396c-1.829.242-2.986 1.456-2.986 2.974 0 2.002 1.218 2.791 3.778 3.095 1.707.303 2.255.668 2.255 1.639 0 .97-.853 1.638-2.011 1.638-1.585 0-2.133-.667-2.316-1.578-.06-.242-.244-.364-.427-.364h-1.036a.416.416 0 00-.426.425v.06c.243 1.518 1.219 2.61 3.23 2.914v1.457c0 .242.183.425.487.485h.915c.243 0 .426-.182.487-.485V21.34c1.829-.303 3.047-1.578 3.047-3.217z"/>
+                        <path d="M12.892 24.497c-4.754-1.7-7.192-6.98-5.424-11.653.914-2.55 2.925-4.491 5.424-5.402.244-.121.365-.303.365-.607v-.85c0-.242-.121-.424-.365-.485-.061 0-.183 0-.244.06a10.895 10.895 0 00-7.13 13.717c1.096 3.4 3.717 6.01 7.13 7.102.244.121.488 0 .548-.243.061-.06.061-.122.061-.243v-.85c0-.182-.182-.424-.365-.546zm6.46-18.936c-.244-.122-.488 0-.548.242-.061.061-.061.122-.061.243v.85c0 .243.182.485.365.607 4.754 1.7 7.192 6.98 5.424 11.653-.914 2.55-2.925 4.491-5.424 5.402-.244.121-.365.303-.365.607v.85c0 .242.121.424.365.485.061 0 .183 0 .244-.06a10.895 10.895 0 007.13-13.717c-1.096-3.46-3.778-6.07-7.13-7.162z"/>
+                      </g>
+                    </g>
+                  </svg>
+                </span>
+                <div><strong>New call to @lara</strong><span>0.2520 USDC/min · 10.00 USDC escrow budget · Wallet verified</span></div>
+              </button>
+              <button type="button" class="step-btn sr sr-5" data-dial-mode="free">
+                <span class="step-logo med-mint" aria-hidden="true">
+                  <svg viewBox="0 0 40 40" fill="none" xmlns="http://www.w3.org/2000/svg">
+                    <defs>
+                      <linearGradient id="free-bg-2" x1="4" y1="2" x2="36" y2="38" gradientUnits="userSpaceOnUse"><stop stop-color="#4ADE80"/><stop offset="0.48" stop-color="#10B981"/><stop offset="1" stop-color="#047857"/></linearGradient>
+                      <linearGradient id="free-gl-2" x1="6" y1="2" x2="30" y2="28" gradientUnits="userSpaceOnUse"><stop stop-color="#FFFFFF" stop-opacity="0.52"/><stop offset="1" stop-color="#FFFFFF" stop-opacity="0.04"/></linearGradient>
+                    </defs>
+                    <rect x="1" y="1" width="38" height="38" rx="12" fill="url(#free-bg-2)"/>
+                    <rect x="1.6" y="1.6" width="36.8" height="36.8" rx="11.4" stroke="url(#free-gl-2)" stroke-width="1.2"/>
+                    <ellipse cx="20" cy="8" rx="13" ry="5" fill="#FFFFFF" fill-opacity="0.22"/>
+                    <circle cx="17.2" cy="15.2" r="4.3" fill="#FFFFFF"/>
+                    <path d="M9.6 27.6c0-4 3.4-6.8 7.6-6.8s7.6 2.8 7.6 6.8c0 1.2-.9 2-2.1 2H11.7c-1.2 0-2.1-.8-2.1-2z" fill="#FFFFFF" fill-opacity="0.92"/>
+                    <circle cx="28.5" cy="25.5" r="6" fill="#064E3B" stroke="#A7F3D0" stroke-width="1.5"/>
+                    <path d="M25.8 25.5l1.9 1.9 3.6-3.7" stroke="#6EE7B7" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                  </svg>
+                </span>
+                <div><strong>New call to @luka (Saved contact)</strong><span>0.0000 USDC/min · Zero escrow lock · Direct encrypted audio</span></div>
+              </button>
+              <button type="button" class="step-btn sr sr-6" data-dial-mode="ringing">
+                <span class="step-logo med-blue" aria-hidden="true">
+                  <svg viewBox="0 0 40 40" fill="none" xmlns="http://www.w3.org/2000/svg">
+                    <defs>
+                      <linearGradient id="ring-bg-2" x1="3" y1="2" x2="37" y2="38" gradientUnits="userSpaceOnUse"><stop stop-color="#60A5FA"/><stop offset="0.5" stop-color="#2563EB"/><stop offset="1" stop-color="#1E3A8A"/></linearGradient>
+                      <linearGradient id="ring-gl-2" x1="6" y1="2" x2="28" y2="26" gradientUnits="userSpaceOnUse"><stop stop-color="#FFFFFF" stop-opacity="0.52"/><stop offset="1" stop-color="#FFFFFF" stop-opacity="0.04"/></linearGradient>
+                    </defs>
+                    <rect x="1" y="1" width="38" height="38" rx="12" fill="url(#ring-bg-2)"/>
+                    <rect x="1.6" y="1.6" width="36.8" height="36.8" rx="11.4" stroke="url(#ring-gl-2)" stroke-width="1.2"/>
+                    <ellipse cx="20" cy="8" rx="13" ry="5" fill="#FFFFFF" fill-opacity="0.22"/>
+                    <path d="M22.2 12.2a6.4 6.4 0 0 1 5.6 5.6" stroke="#6EE7B7" stroke-width="2.2" stroke-linecap="round"/>
+                    <path d="M22.2 8.4a10.2 10.2 0 0 1 9.4 9.4" stroke="#FFFFFF" stroke-opacity="0.65" stroke-width="2" stroke-linecap="round"/>
+                    <path d="M12.2 12.2c.6-.6 1.6-.6 2.3-.1l2.4 1.9c.7.6.9 1.6.4 2.4l-1.2 1.8c1 1.7 2.4 3.1 4.1 4.1l1.8-1.2c.8-.5 1.8-.3 2.4.4l1.9 2.4c.5.7.5 1.7-.1 2.3l-1.3 1.3c-1.1 1.1-2.8 1.5-4.3 1-5-1.7-9-5.7-10.7-10.7-.5-1.5-.1-3.2 1-4.3l1.3-1.3z" fill="#FFFFFF"/>
+                  </svg>
+                </span>
+                <div><strong>Preview outgoing Calling screen</strong><span>Watch the real mobile Calling screen pulse while waiting for answer</span></div>
+              </button>
+            </div>
+            <div class="sr sr-7" style="margin-top:20px;display:flex;gap:10px;flex-wrap:wrap;">
+              <button type="button" class="btn btn-white" id="trigger-dial-btn">Lock 10.00 USDC &amp; call</button>
+              <button type="button" class="btn btn-ghost-dark" data-goto="3">Jump to live call</button>
+            </div>
+          </div>
+
+          <!-- RIGHT: Half-Phone showing EXACT Nomino StartCallView / Calling Screen -->
+          <div class="phone-stage sr sr-2">
+            <div class="stage-plate blue"></div>
+            <div class="phone-shell" id="xm-phone-2">
+              <div class="phone-oled bg-white" id="dial-oled">
+                <div class="phone-glass-sheen"></div>
+                <div class="ph-earpiece"></div>
+                <div class="ph-status">
+                  <span class="tabular">9:42</span>
+                  <span class="ph-punch"></span>
+                  <span class="ph-sys">
+                    <span style="font-size:9.5px;letter-spacing:-0.02em;">5G</span>
+                    <svg width="13" height="10" viewBox="0 0 14 10" fill="currentColor" aria-hidden="true"><rect x="0" y="6.5" width="2.2" height="3.5" rx="0.8"/><rect x="3.5" y="4.5" width="2.2" height="5.5" rx="0.8"/><rect x="7" y="2.3" width="2.2" height="7.7" rx="0.8"/><rect x="10.5" y="0" width="2.2" height="10" rx="0.8"/></svg>
+                    <span class="tabular" style="font-size:10.5px;">93%</span>
+                    <span class="hyper-batt" aria-hidden="true"><span class="hyper-batt-body"><span class="hyper-batt-fill" style="width:93%;"></span></span><span class="hyper-batt-cap"></span></span>
+                  </span>
+                </div>
+                <div class="app-screen" id="dial-screen">
+                  <!-- Dynamically renders exact StartCallView or ActiveCallView(phase='calling') -->
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- =========================================================================
+       SLIDE 04: HALF-PHONE LEFT (EXACT ActiveCallView In-Call) · INFO RIGHT
+       ========================================================================= -->
+  <div class="deck-track" data-slide-idx="3" id="slide-3" style="z-index: 4;">
+    <section class="deck-slide theme-white">
+      <div class="slide-inner">
+        <div class="phone-split">
+          <!-- LEFT: Half-Phone showing EXACT Nomino ActiveCallView (In call) -->
+          <div class="phone-stage sr sr-1">
+            <div class="stage-plate emerald"></div>
+            <div class="phone-shell" id="xm-phone-3">
+              <div class="phone-oled bg-hero">
+                <div class="phone-glass-sheen"></div>
+                <div class="ph-earpiece"></div>
+                <div class="ph-status">
+                  <span class="tabular">9:44</span>
+                  <span class="ph-punch"></span>
+                  <span class="ph-sys">
+                    <span style="font-size:9.5px;letter-spacing:-0.02em;">5G</span>
+                    <svg width="13" height="10" viewBox="0 0 14 10" fill="currentColor" aria-hidden="true"><rect x="0" y="6.5" width="2.2" height="3.5" rx="0.8"/><rect x="3.5" y="4.5" width="2.2" height="5.5" rx="0.8"/><rect x="7" y="2.3" width="2.2" height="7.7" rx="0.8"/><rect x="10.5" y="0" width="2.2" height="10" rx="0.8"/></svg>
+                    <span class="tabular" style="font-size:10.5px;">92%</span>
+                    <span class="hyper-batt" aria-hidden="true"><span class="hyper-batt-body"><span class="hyper-batt-fill" style="width:92%;"></span></span><span class="hyper-batt-cap"></span></span>
+                  </span>
+                </div>
+                <div class="app-screen" style="padding-top:10px;">
+                  <!-- Top bar: exact "In call" frosted pill + minimize chevron button -->
+                  <div style="display:flex;align-items:center;justify-content:space-between;">
+                    <span class="app-pill frosted" id="live-phase-pill">In call</span>
+                    <span class="app-icon-btn frosted" aria-hidden="true">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 9l6 6 6-6"/></svg>
+                    </span>
+                  </div>
+
+                  <!-- Exact center avatar, @handle, big bold tabular clock, green connection dot -->
+                  <div style="display:flex;flex-direction:column;align-items:center;text-align:center;margin-top:16px;">
+                    <div class="app-avatar" id="live-av" style="width:74px;height:74px;background:#c9dcff;font-size:20px;">LR</div>
+                    <div style="margin-top:10px;font-size:20px;font-weight:600;letter-spacing:-0.015em;" id="live-peer">@lara</div>
+                    <div class="tabular" style="margin-top:6px;font-size:48px;font-weight:700;line-height:1;letter-spacing:-0.03em;" id="live-clock">02:14</div>
+                    <div style="margin-top:8px;display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--body);">
+                      <span style="width:7px;height:7px;border-radius:999px;background:var(--good);display:inline-block;" id="live-dot"></span>
+                      <span id="live-conn">Audio connected</span>
+                    </div>
+                  </div>
+
+                  <!-- Exact 3 white metric tiles from ActiveCallView -->
+                  <div class="app-meters">
+                    <div class="app-meter"><div class="mk">Rate / min</div><div class="mv tabular" id="m-rate">0.2520</div></div>
+                    <div class="app-meter"><div class="mk">Owed so far</div><div class="mv tabular" id="m-owed">0.5628</div></div>
+                    <div class="app-meter"><div class="mk">Budget left</div><div class="mv tabular" id="m-left">9.4372</div></div>
+                  </div>
+
+                  <!-- Exact frosted payment status banner -->
+                  <div style="margin-top:10px;border-radius:14px;background:rgba(255,255,255,0.82);padding:9px 12px;font-size:12px;color:var(--body);" id="live-status">
+                    Payments are up to date.
+                  </div>
+
+                  <!-- Exact round Mute / Speaker / Hang up buttons -->
+                  <div class="app-round-row">
+                    <button type="button" class="app-round" id="btn-mute" aria-label="Mute">
+                      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+                    </button>
+                    <button type="button" class="app-round" id="btn-speaker" aria-label="Speaker">
+                      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+                    </button>
+                    <button type="button" class="app-round hangup" id="btn-endcall" aria-label="Pause or resume call">
+                      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M10.68 13.31a16 16 0 0 0 3.41 2.6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07"/><path d="M2 2l20 20"/></svg>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- RIGHT: Brief Information on Live Calls -->
+          <div>
+            <span class="eyebrow sr sr-1"><i></i> 03 · Live calls being made</span>
+            <h2 class="h2 split-words sr sr-2">Direct encrypted voice with live per-second clarity</h2>
+            <p class="lead sr sr-3">Audio streams directly between devices without touching the blockchain. Watch rate, owed amount, and remaining budget update live every 3 seconds.</p>
+            <div class="step-list">
+              <button type="button" class="step-btn active sr sr-4" data-live-kind="paid">
+                <span class="step-logo coin" aria-hidden="true">
+                  <svg viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg">
+                    <defs>
+                      <linearGradient id="usdc-sheen-3" x1="6" y1="2" x2="26" y2="28" gradientUnits="userSpaceOnUse"><stop stop-color="#3B8AE0"/><stop offset="0.55" stop-color="#2775CA"/><stop offset="1" stop-color="#1B569D"/></linearGradient>
+                    </defs>
+                    <g fill="none">
+                      <circle fill="url(#usdc-sheen-3)" cx="16" cy="16" r="16"/>
+                      <circle cx="16" cy="16" r="15.2" stroke="#FFFFFF" stroke-opacity="0.28" stroke-width="1.2"/>
+                      <g fill="#FFF">
+                        <path d="M20.022 18.124c0-2.124-1.28-2.852-3.84-3.156-1.828-.243-2.193-.728-2.193-1.578 0-.85.61-1.396 1.828-1.396 1.097 0 1.707.364 2.011 1.275a.458.458 0 00.427.303h.975a.416.416 0 00.427-.425v-.06a3.04 3.04 0 00-2.743-2.489V9.142c0-.243-.183-.425-.487-.486h-.915c-.243 0-.426.182-.487.486v1.396c-1.829.242-2.986 1.456-2.986 2.974 0 2.002 1.218 2.791 3.778 3.095 1.707.303 2.255.668 2.255 1.639 0 .97-.853 1.638-2.011 1.638-1.585 0-2.133-.667-2.316-1.578-.06-.242-.244-.364-.427-.364h-1.036a.416.416 0 00-.426.425v.06c.243 1.518 1.219 2.61 3.23 2.914v1.457c0 .242.183.425.487.485h.915c.243 0 .426-.182.487-.485V21.34c1.829-.303 3.047-1.578 3.047-3.217z"/>
+                        <path d="M12.892 24.497c-4.754-1.7-7.192-6.98-5.424-11.653.914-2.55 2.925-4.491 5.424-5.402.244-.121.365-.303.365-.607v-.85c0-.242-.121-.424-.365-.485-.061 0-.183 0-.244.06a10.895 10.895 0 00-7.13 13.717c1.096 3.4 3.717 6.01 7.13 7.102.244.121.488 0 .548-.243.061-.06.061-.122.061-.243v-.85c0-.182-.182-.424-.365-.546zm6.46-18.936c-.244-.122-.488 0-.548.242-.061.061-.061.122-.061.243v.85c0 .243.182.485.365.607 4.754 1.7 7.192 6.98 5.424 11.653-.914 2.55-2.925 4.491-5.424 5.402-.244.121-.365.303-.365.607v.85c0 .242.121.424.365.485.061 0 .183 0 .244-.06a10.895 10.895 0 007.13-13.717c-1.096-3.46-3.778-6.07-7.13-7.162z"/>
+                      </g>
+                    </g>
+                  </svg>
+                </span>
+                <div><strong>Metered call with @lara</strong><span>0.2520 USDC/min · Live owed &amp; budget left update every 3 seconds</span></div>
+              </button>
+              <button type="button" class="step-btn sr sr-5" data-live-kind="free">
+                <span class="step-logo med-mint" aria-hidden="true">
+                  <svg viewBox="0 0 40 40" fill="none" xmlns="http://www.w3.org/2000/svg">
+                    <defs>
+                      <linearGradient id="free-bg-3" x1="4" y1="2" x2="36" y2="38" gradientUnits="userSpaceOnUse"><stop stop-color="#4ADE80"/><stop offset="0.48" stop-color="#10B981"/><stop offset="1" stop-color="#047857"/></linearGradient>
+                      <linearGradient id="free-gl-3" x1="6" y1="2" x2="30" y2="28" gradientUnits="userSpaceOnUse"><stop stop-color="#FFFFFF" stop-opacity="0.52"/><stop offset="1" stop-color="#FFFFFF" stop-opacity="0.04"/></linearGradient>
+                    </defs>
+                    <rect x="1" y="1" width="38" height="38" rx="12" fill="url(#free-bg-3)"/>
+                    <rect x="1.6" y="1.6" width="36.8" height="36.8" rx="11.4" stroke="url(#free-gl-3)" stroke-width="1.2"/>
+                    <ellipse cx="20" cy="8" rx="13" ry="5" fill="#FFFFFF" fill-opacity="0.22"/>
+                    <circle cx="17.2" cy="15.2" r="4.3" fill="#FFFFFF"/>
+                    <path d="M9.6 27.6c0-4 3.4-6.8 7.6-6.8s7.6 2.8 7.6 6.8c0 1.2-.9 2-2.1 2H11.7c-1.2 0-2.1-.8-2.1-2z" fill="#FFFFFF" fill-opacity="0.92"/>
+                    <circle cx="28.5" cy="25.5" r="6" fill="#064E3B" stroke="#A7F3D0" stroke-width="1.5"/>
+                    <path d="M25.8 25.5l1.9 1.9 3.6-3.7" stroke="#6EE7B7" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                  </svg>
+                </span>
+                <div><strong>Saved contact call with @luka</strong><span>0.0000 USDC/min · Zero escrow lock · Same encrypted voice path</span></div>
+              </button>
+              <button type="button" class="step-btn sr sr-6" data-live-kind="controls">
+                <span class="step-logo med-obsidian" aria-hidden="true">
+                  <svg viewBox="0 0 40 40" fill="none" xmlns="http://www.w3.org/2000/svg">
+                    <defs>
+                      <linearGradient id="obs-bg-3" x1="3" y1="2" x2="37" y2="38" gradientUnits="userSpaceOnUse"><stop stop-color="#2D374B"/><stop offset="0.55" stop-color="#19202D"/><stop offset="1" stop-color="#0E121A"/></linearGradient>
+                      <linearGradient id="obs-bar-3" x1="10" y1="10" x2="30" y2="30" gradientUnits="userSpaceOnUse"><stop stop-color="#A7F3D0"/><stop offset="0.55" stop-color="#3FD6A6"/><stop offset="1" stop-color="#38BDF8"/></linearGradient>
+                    </defs>
+                    <rect x="1" y="1" width="38" height="38" rx="12" fill="url(#obs-bg-3)"/>
+                    <rect x="1.6" y="1.6" width="36.8" height="36.8" rx="11.4" stroke="#FFFFFF" stroke-opacity="0.16" stroke-width="1.2"/>
+                    <circle cx="20" cy="22" r="11" fill="#3FD6A6" fill-opacity="0.14"/>
+                    <rect x="9.5" y="17.5" width="3.6" height="5" rx="1.8" fill="url(#obs-bar-3)"/>
+                    <rect x="15.2" y="13.5" width="3.6" height="13" rx="1.8" fill="url(#obs-bar-3)"/>
+                    <rect x="21" y="9.5" width="3.6" height="21" rx="1.8" fill="url(#obs-bar-3)"/>
+                    <rect x="26.8" y="15" width="3.6" height="10" rx="1.8" fill="url(#obs-bar-3)"/>
+                  </svg>
+                </span>
+                <div><strong>One-tap mute, speaker, and hang-up</strong><span>Try the live call controls directly inside the phone screen</span></div>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- =========================================================================
+       SLIDE 05: SCULPTED STUDIO VOICE PASS + INTERACTIVE CALL ANALYTICS CHART
+       ========================================================================= -->
+  <div class="deck-track" data-slide-idx="4" id="slide-4" style="z-index: 5;">
+    <section class="deck-slide theme-canvas">
+      <div class="slide-inner">
+        <div class="craft-split">
+          <div>
+            <span class="eyebrow sr sr-1"><i></i> 04 · Identity &amp; analytics</span>
+            <h2 class="h2 split-words sr sr-2">One Voice Pass. Full clarity on every call</h2>
+            <p class="lead sr sr-3">Move your cursor across the anodized Nomino Voice Pass, and switch timeframes to inspect free contact minutes alongside metered USDC earnings.</p>
+
+            <div class="pass-stage sr sr-4" style="margin-top:24px;">
+              <div class="studio-pass" id="studio-pass">
+                <div style="display:flex;justify-content:space-between;align-items:center;position:relative;z-index:2;">
+                  <span style="font-size:11px;font-weight:600;letter-spacing:0.12em;opacity:0.9;">NOMINO VOICE PASS</span>
+                  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,0.9)" stroke-width="1.8" stroke-linecap="round">
+                    <path d="M8.5 14.5a3.5 3.5 0 0 0 0-5"/><path d="M12 17a7 7 0 0 0 0-10"/><path d="M15.5 19.5a10.5 10.5 0 0 0 0-15"/>
+                  </svg>
+                </div>
+                <div style="position:relative;z-index:2;">
+                  <div class="emv-chip"></div>
+                  <div class="mono" style="font-size:21px;font-weight:500;letter-spacing:0.06em;margin-top:16px;">4K7P · 9M2X · V8RQ</div>
+                </div>
+                <div style="display:flex;justify-content:space-between;align-items:flex-end;position:relative;z-index:2;">
+                  <div>
+                    <div style="font-size:11px;opacity:0.78;">Default rate · $0.00006/min</div>
+                    <div style="font-size:16px;font-weight:600;margin-top:2px;">@tayo</div>
+                  </div>
+                  <svg width="42" height="26" viewBox="0 0 42 26" fill="none">
+                    <circle cx="15" cy="13" r="11" fill="#3fd6a6" fill-opacity="0.92"/>
+                    <circle cx="27" cy="13" r="11" fill="#ffffff" fill-opacity="0.72"/>
+                  </svg>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="chart-card sr sr-3">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+              <div>
+                <div style="font-size:12px;color:var(--mute);">Voice activity &amp; Arc settlement</div>
+                <div class="tabular" style="font-size:22px;font-weight:600;margin-top:2px;" id="chart-headline">42m 18s · +1.35 USDC</div>
+              </div>
+              <div class="range-pills">
+                <button type="button" class="range-btn" data-r="1H">1H</button>
+                <button type="button" class="range-btn" data-r="1D">1D</button>
+                <button type="button" class="range-btn active" data-r="1W">1W</button>
+                <button type="button" class="range-btn" data-r="1M">1M</button>
+                <button type="button" class="range-btn" data-r="1Y">1Y</button>
+              </div>
+            </div>
+            <svg class="svg-chart" viewBox="0 0 640 165" preserveAspectRatio="none">
+              <defs>
+                <linearGradient id="areaGrad" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="#2563eb" stop-opacity="0.22"/>
+                  <stop offset="100%" stop-color="#2563eb" stop-opacity="0.01"/>
+                </linearGradient>
+              </defs>
+              <line x1="0" y1="40" x2="640" y2="40" stroke="#e4e7ee" stroke-dasharray="4 4"/>
+              <line x1="0" y1="90" x2="640" y2="90" stroke="#e4e7ee" stroke-dasharray="4 4"/>
+              <line x1="0" y1="140" x2="640" y2="140" stroke="#e4e7ee"/>
+              <path id="chart-area" d="M0,115 C90,110 140,72 220,86 C300,100 370,42 460,56 C530,66 590,26 640,22 L640,155 L0,155 Z" fill="url(#areaGrad)"/>
+              <path id="chart-line" d="M0,115 C90,110 140,72 220,86 C300,100 370,42 460,56 C530,66 590,26 640,22" fill="none" stroke="#2563eb" stroke-width="2.6" stroke-linecap="round"/>
+            </svg>
+            <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--hair);display:grid;grid-template-columns:repeat(3,1fr);gap:12px;">
+              <div><div style="font-size:11px;color:var(--mute);">Saved contacts</div><strong style="font-size:14px;color:var(--good);">Free forever</strong></div>
+              <div><div style="font-size:11px;color:var(--mute);">Default metered</div><strong class="mono" style="font-size:13.5px;">$0.00006/min</strong></div>
+              <div><div style="font-size:11px;color:var(--mute);">Settlement unit</div><strong class="mono" style="font-size:13.5px;color:var(--brand);">Arc USDC</strong></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- =========================================================================
+       SLIDE 06: ROLLING NUMBERS + PLAIN-ENGLISH SAFETY TABS
+       ========================================================================= -->
+  <div class="deck-track" data-slide-idx="5" id="slide-5" style="z-index: 6;">
+    <section class="deck-slide theme-white">
+      <div class="slide-inner">
+        <span class="eyebrow sr sr-1"><i></i> 05 · Numbers &amp; safety</span>
+        <h2 class="h2 split-words sr sr-2">Built for privacy you can verify</h2>
+        <div class="kpi-4 sr sr-3" id="kpi-grid">
+          <div class="kpi-card"><div class="kpi-num tabular" data-count="12" data-suffix="">0</div><div class="kpi-desc">Character typo-checked Nomino ID separate from your wallet</div></div>
+          <div class="kpi-card"><div class="kpi-num tabular" data-count="3" data-suffix="s">0s</div><div class="kpi-desc">Quiet settlement cadence on metered Arc USDC voice calls</div></div>
+          <div class="kpi-card"><div class="kpi-num tabular" data-count="113" data-suffix="+">0+</div><div class="kpi-desc">Automated call-state, checksum, and billing tests passing</div></div>
+          <div class="kpi-card"><div class="kpi-num tabular" data-count="6" data-suffix="-dec">0-dec</div><div class="kpi-desc">Exact USDC micro-unit accounting with zero rounding loss</div></div>
+        </div>
+
+        <div class="trust-tabs-wrap sr sr-4">
+          <div class="trust-tabs" id="trust-tabs" role="tablist">
+            <div class="trust-underline" id="trust-underline"></div>
+            <button type="button" class="trust-tab active" data-tab="0">You own your money</button>
+            <button type="button" class="trust-tab" data-tab="1">Private voice calls</button>
+            <button type="button" class="trust-tab" data-tab="2">Quiet blocking</button>
+            <button type="button" class="trust-tab" data-tab="3">Protected sign-in</button>
+          </div>
+        </div>
+        <div class="trust-box sr sr-5">
+          <div class="trust-copy" id="trust-copy">
+            <h3 id="trust-title" style="margin:0;font-size:26px;font-weight:500;letter-spacing:-0.025em;">Your wallet stays yours. Always.</h3>
+            <p id="trust-body" style="margin:10px 0 0;font-size:15px;line-height:1.62;color:var(--body);">Nomino never holds your balance or takes custody of your funds. Sign in with Google or email to get your own wallet, and export your private key whenever you want.</p>
+          </div>
+          <div class="trust-stats" id="trust-stats">
+            <div class="trust-stat"><strong id="trust-m1">0%</strong><span id="trust-l1">Funds held by Nomino</span></div>
+            <div class="trust-stat blue"><strong id="trust-m2">100%</strong><span id="trust-l2">Your wallet, your keys</span></div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- =========================================================================
+       SLIDE 07: TRANSPARENT RATES + FINAL CTA + FOOTER
+       ========================================================================= -->
+  <div class="deck-track deck-last" data-slide-idx="6" id="slide-6" style="z-index: 7;">
+    <section class="deck-slide theme-dark">
+      <div class="slide-inner">
+        <div style="text-align:center;max-width:680px;margin:0 auto;">
+          <span class="eyebrow sr sr-1"><i></i> 06 · Transparent rates</span>
+          <h2 class="h2 split-words sr sr-2">Simple calling rates with zero surprises</h2>
+          <div class="pricing-toggle sr sr-3">
+            <button type="button" class="pt-btn active" data-pmode="personal">Personal</button>
+            <button type="button" class="pt-btn" data-pmode="creators">Creators &amp; Advisors</button>
+          </div>
+        </div>
+
+        <div class="pricing-grid sr sr-4">
+          <div class="price-col">
+            <div>
+              <div style="font-size:13px;color:var(--mint);font-weight:500;">Saved Contacts</div>
+              <div class="price-val" id="p1-val">Free</div>
+              <p class="price-note" id="p1-note">Call anyone who saved your Nomino ID with zero wallet debit or escrow lock.</p>
+            </div>
+            <a href="/app" class="btn btn-ghost-dark">Open Dashboard</a>
+          </div>
+          <div class="price-col featured">
+            <div>
+              <div style="font-size:13px;color:var(--mint);font-weight:500;">Metered Calling</div>
+              <div class="price-val tabular" id="p2-val">$0.00006<span style="font-size:14px;opacity:0.65;"> / min</span></div>
+              <p class="price-note" id="p2-note">Exact per-second USDC settlement on Arc Testnet with zero rounded-up minutes.</p>
+            </div>
+            <a href="/app" class="btn btn-white">Start calling on Arc</a>
+          </div>
+          <div class="price-col">
+            <div>
+              <div style="font-size:13px;color:rgba(255,255,255,0.62);font-weight:500;">Wallet Custody</div>
+              <div class="price-val">0% held</div>
+              <p class="price-note">Your embedded Arc wallet stays non-custodial. Export keys or withdraw anytime.</p>
+            </div>
+            <button type="button" class="btn btn-ghost-dark" data-goto="0">Back to top</button>
+          </div>
+        </div>
+
+        <footer class="deck-foot sr sr-5">
+          <div>Nomino · Live on Arc Testnet · Android 14+ universal APK</div>
+          <div style="display:flex;gap:20px;flex-wrap:wrap;align-items:center;">
+            <a href="/downloads/Nomino-Android-14.apk" download="Nomino-Android-14.apk" style="color:var(--mint);font-weight:600;">Download Android APK (14+)</a>
+            <a href="/app">Web Dashboard</a>
+            <a href="/mobile">Mobile App</a>
+          </div>
+        </footer>
+      </div>
+    </section>
+  </div>
+
+  <!-- =========================================================================
+       WEIGHTED ZOOM-OUT SLIDE DECK ENGINE + EXACT MOBILE APP SIMULATIONS
+       ========================================================================= -->
+  <script type="module">
+    const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
+    const damp = (cur, target, lambda, dt) => cur + (target - cur) * (1 - Math.exp(-lambda * dt));
+
+    const tracks = Array.from(document.querySelectorAll('.deck-track'));
+    const slides = tracks.map((t) => t.querySelector('.deck-slide'));
+
+    /* 1. MONELIQ 00:00 -> 00:01 -> 00:02 Alive Opening Choreography */
+    const introStage = document.getElementById('intro-stage');
+    let introDone = false;
+
+    // Split headlines into staggered word spans for MONELIQ alive word-by-word entrance
+    document.querySelectorAll('.split-words').forEach((heading) => {
+      let wordIdx = 0;
+      function walk(node) {
+        if (node.nodeType === Node.TEXT_NODE) {
+          const parts = node.textContent.split(/(\s+)/);
+          const frag = document.createDocumentFragment();
+          for (const p of parts) {
+            if (!p) continue;
+            if (/^\s+$/.test(p)) frag.appendChild(document.createTextNode(p));
+            else {
+              const s = document.createElement('span');
+              s.className = 'sw-word';
+              s.style.transitionDelay = `${(0.08 + wordIdx * 0.055).toFixed(3)}s`;
+              s.textContent = p;
+              frag.appendChild(s);
+              wordIdx++;
+            }
+          }
+          node.parentNode.replaceChild(frag, node);
+        } else if (node.nodeType === Node.ELEMENT_NODE) {
+          Array.from(node.childNodes).forEach(walk);
+        }
+      }
+      walk(heading);
+    });
+
+    function finishIntroInstant() {
+      if (introDone) return;
+      introDone = true;
+      introStage?.classList.add('phase-1', 'done');
+      slides[0]?.classList.add('in-view');
+      document.body.classList.add('hero-stage-2');
+    }
+
+    if (prefersReduced) {
+      finishIntroInstant();
+      slides.forEach((s) => s.classList.add('in-view'));
+    } else {
+      // Beat 0 (0.00s–0.48s): White screen, centered NOMINO, dark hero slab peeking at bottom
+      // Beat 1 (0.48s): Dark rounded hero slab expands upward, NOMINO glides to header
+      setTimeout(() => {
+        if (introDone) return;
+        introStage?.classList.add('phase-1');
+      }, 460);
+      // Beat 2 (1.18s): Hero stage unlocks with centered "Your voice is where you are" illuminating word by word
+      setTimeout(() => {
+        if (introDone) return;
+        introDone = true;
+        introStage?.classList.add('done');
+        slides[0]?.classList.add('in-view');
+        // Beat 3 (1.88s): Centered hero text glides smoothly up as full MacBook Pro rises into view!
+        setTimeout(() => {
+          document.body.classList.add('hero-stage-2');
+        }, 680);
+      }, 1180);
+      window.addEventListener('wheel', finishIntroInstant, { once: true, passive: true });
+      window.addEventListener('touchstart', finishIntroInstant, { once: true, passive: true });
+    }
+
+    /* 2. SLIDE 02: EXACT NOMINO ONBOARDING SCREENS (WelcomeView -> UsernameView -> WalletSetupView) */
+    const obOled = document.getElementById('ob-oled');
+    const obScreen = document.getElementById('ob-screen');
+    const OB_TEMPLATES = [
+      {
+        bg: 'phone-oled bg-welcome',
+        html: `
+          <div class="app-logo" style="margin-top:4px;">
+            <svg width="30" height="30" viewBox="0 0 36 36"><rect width="36" height="36" rx="10" fill="#1d2330"/><path d="M9 18h3M15 12v12M21 8v20M27 14v8" stroke="#3fd6a6" stroke-width="3" stroke-linecap="round"/></svg>
+            Nomino
+          </div>
+          <div class="app-h1" style="margin-top:26px;font-size:31px;">Talk by the second.<br/><span style="color:#6b7280;">Pay by the second.</span></div>
+          <p class="app-p">Voice calls billed per second in USDC, with your budget held safely in escrow.</p>
+          <div style="margin-top:24px;display:flex;flex-direction:column;gap:12px;">
+            <div class="app-btn-ink" style="background:#ffffff;color:#1f1f1f;box-shadow:inset 0 0 0 1px #747775;font-weight:500;">
+              <svg width="18" height="18" viewBox="0 0 256 262" aria-hidden="true"><path fill="#4285f4" d="M255.878 133.451c0-10.734-.871-18.567-2.756-26.69H130.55v48.448h71.947c-1.45 12.04-9.283 30.172-26.69 42.356l-.244 1.622l38.755 30.023l2.685.268c24.659-22.774 38.875-56.282 38.875-96.027"/><path fill="#34a853" d="M130.55 261.1c35.248 0 64.839-11.605 86.453-31.622l-41.196-31.913c-11.024 7.688-25.82 13.055-45.257 13.055c-34.523 0-63.824-22.773-74.269-54.25l-1.531.13l-40.298 31.187l-.527 1.465C35.393 231.798 79.49 261.1 130.55 261.1"/><path fill="#fbbc05" d="M56.281 156.37c-2.756-8.123-4.351-16.827-4.351-25.82c0-8.994 1.595-17.697 4.206-25.82l-.073-1.73L15.26 71.312l-1.335.635C5.077 89.644 0 109.517 0 130.55s5.077 40.905 13.925 58.602z"/><path fill="#eb4335" d="M130.55 50.479c24.514 0 41.05 10.589 50.479 19.438l36.844-35.974C195.245 12.91 165.798 0 130.55 0C79.49 0 35.393 29.301 13.925 71.947l42.211 32.783c10.59-31.477 39.891-54.251 74.414-54.251"/></svg>
+              Continue with Google
+            </div>
+            <div style="display:flex;align-items:center;gap:10px;font-size:11.5px;color:var(--mute);">
+              <span style="height:1px;flex:1;background:var(--line);"></span>or use email<span style="height:1px;flex:1;background:var(--line);"></span>
+            </div>
+            <div class="app-field" style="color:var(--mute);">tayo@example.com</div>
+          </div>
+        `
+      },
+      {
+        bg: 'phone-oled bg-white',
+        html: `
+          <div style="display:flex;align-items:center;gap:10px;margin-top:2px;">
+            <div class="app-progress"><span class="on"></span><span></span><span></span></div>
+          </div>
+          <div class="app-h1" style="margin-top:20px;">Choose your username</div>
+          <p class="app-p">This is how people find and call you. It is yours alone and cannot be changed.</p>
+          <div style="margin-top:18px;">
+            <div style="font-size:12px;font-weight:500;color:var(--body);margin-bottom:6px;">Username</div>
+            <div class="app-field"><span style="color:var(--mute);">@</span><strong>tayo</strong></div>
+            <div style="margin-top:7px;font-size:12px;font-weight:600;color:var(--good);">@tayo is available</div>
+          </div>
+          <div style="margin-top:14px;border-radius:14px;background:var(--canvas);padding:11px 14px;display:flex;justify-content:space-between;align-items:center;">
+            <span style="font-size:11px;color:var(--mute);">Nomino ID</span>
+            <span class="mono" style="font-size:12.5px;font-weight:600;color:var(--ink);">4K7P · 9M2X · V8RQ</span>
+          </div>
+          <div style="margin-top:18px;"><div class="app-btn-ink">Choose this username</div></div>
+        `
+      },
+      {
+        bg: 'phone-oled bg-white',
+        html: `
+          <div style="display:flex;align-items:center;gap:10px;margin-top:2px;">
+            <span class="app-icon-btn"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M19 12H5M11 6l-6 6 6 6"/></svg></span>
+            <div class="app-progress"><span class="on"></span><span class="on"></span><span></span></div>
+          </div>
+          <div class="app-h1" style="margin-top:16px;">Set up your wallet</div>
+          <p class="app-p">Your wallet holds the USDC you use for calls. Works on Arc Testnet and any EVM network.</p>
+          <div style="margin-top:14px;display:flex;flex-direction:column;gap:10px;">
+            <div class="app-choice selected">
+              <div style="display:flex;align-items:center;justify-content:space-between;">
+                <span style="width:34px;height:34px;border-radius:11px;background:linear-gradient(135deg,#3fd6a6,#3b82f6);color:#fff;display:grid;place-items:center;">
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l8 3v6c0 4.5-3.2 8-8 9-4.8-1-8-4.5-8-9V6z"/></svg>
+                </span>
+                <span class="app-pill good">Recommended</span>
+              </div>
+              <div style="margin-top:10px;font-size:15px;font-weight:600;">Create a new wallet</div>
+              <div style="margin-top:3px;font-size:12px;line-height:1.45;color:var(--body);">Made for you in seconds. No seed phrase to write down, export anytime.</div>
+            </div>
+            <div class="app-choice">
+              <div style="font-size:14px;font-weight:600;">Import a wallet</div>
+              <div style="margin-top:2px;font-size:12px;color:var(--body);">Use an EVM wallet you already own.</div>
+            </div>
+          </div>
+        `
+      }
+    ];
+    function pulseAutoBar(selector, matchFn, durMs, active) {
+      document.querySelectorAll(selector).forEach((el) => {
+        const isMatch = matchFn(el);
+        el.classList.toggle('active', isMatch);
+        el.classList.remove('auto-run');
+        if (isMatch && active && !prefersReduced) {
+          el.style.setProperty('--step-dur', `${durMs}ms`);
+          void el.offsetWidth;
+          el.classList.add('auto-run');
+        }
+      });
+    }
+
+    let obIdx = 0;
+    function renderOnboarding(idx, immediate = false, isAuto = false) {
+      obIdx = idx;
+      const t = OB_TEMPLATES[idx];
+      pulseAutoBar('[data-ob-phase]', (b) => Number(b.dataset.obPhase) === idx, 3200, isAuto);
+      if (immediate) {
+        obOled.className = t.bg;
+        obScreen.innerHTML = t.html;
+        return;
+      }
+      obScreen.classList.add('swapping');
+      setTimeout(() => {
+        obOled.className = t.bg;
+        obScreen.innerHTML = t.html;
+        obScreen.classList.remove('swapping');
+      }, 170);
+    }
+    renderOnboarding(0, true, false);
+    document.querySelectorAll('[data-ob-phase]').forEach((b) => {
+      b.addEventListener('click', () => {
+        pauseSlideAutoplayTemporarily(1);
+        renderOnboarding(Number(b.dataset.obPhase), false, false);
+      });
+    });
+
+    /* 3. SLIDE 03: EXACT StartCallView & ActiveCallView(phase='calling') */
+    const dialOled = document.getElementById('dial-oled');
+    const dialScreen = document.getElementById('dial-screen');
+    const triggerDialBtn = document.getElementById('trigger-dial-btn');
+    const DIAL_MODES = ['paid', 'free', 'ringing'];
+    let dialMode = 'paid';
+
+    function renderDial(mode, immediate = false, isAuto = false) {
+      dialMode = mode;
+      pulseAutoBar('[data-dial-mode]', (b) => b.dataset.dialMode === mode, 3200, isAuto);
+      let bg = 'phone-oled bg-white';
+      let html = '';
+      if (mode === 'ringing') {
+        bg = 'phone-oled bg-hero';
+        triggerDialBtn.textContent = 'Back to New call form';
+        html = `
+          <div style="display:flex;align-items:center;justify-content:space-between;">
+            <span class="app-pill frosted">Calling</span>
+            <span class="app-icon-btn frosted"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 9l6 6 6-6"/></svg></span>
+          </div>
+          <div style="display:flex;flex-direction:column;align-items:center;text-align:center;margin-top:34px;">
+            <div class="call-pulse-wrap">
+              <span class="call-pulse"></span>
+              <span class="call-pulse p2"></span>
+              <div class="app-avatar" style="position:relative;z-index:2;width:76px;height:76px;background:#c9dcff;font-size:22px;">LR</div>
+            </div>
+            <div style="margin-top:16px;font-size:22px;font-weight:600;">@lara</div>
+            <p class="app-p" style="max-width:240px;">Ringing @lara’s phone. Waiting for answer…</p>
+            <div style="margin-top:14px;display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--body);">
+              <span style="width:7px;height:7px;border-radius:999px;background:var(--good);"></span>
+              Escrow locked · 10.00 USDC
+            </div>
+          </div>
+          <div class="app-round-row" style="margin-top:38px;">
+            <span class="app-round hangup"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M10.68 13.31a16 16 0 0 0 3.41 2.6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07"/><path d="M2 2l20 20"/></svg></span>
+          </div>
+        `;
+      } else {
+        const isFree = mode === 'free';
+        const peer = isFree ? '@luka' : '@lara';
+        const init = isFree ? 'LK' : 'LR';
+        const avBg = isFree ? '#d6f6e6' : '#c9dcff';
+        const rate = isFree ? '0.0000' : '0.2520';
+        const bud = isFree ? '0.00' : '10.00';
+        triggerDialBtn.textContent = isFree ? 'Call @luka free' : 'Lock 10.00 USDC & call';
+        html = `
+          <div style="display:flex;align-items:center;justify-content:space-between;">
+            <span style="font-size:22px;font-weight:700;letter-spacing:-0.03em;">New call</span>
+            <span class="app-icon-btn"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></span>
+          </div>
+          <div style="margin-top:12px;font-size:11.5px;font-weight:500;color:var(--body);">Who do you want to call</div>
+          <div class="app-field" style="margin-top:6px;"><span style="color:var(--mute);">@</span><strong>${peer.slice(1)}</strong></div>
+
+          <div style="margin-top:10px;display:flex;align-items:center;justify-content:space-between;border-radius:16px;background:var(--canvas);padding:10px 12px;">
+            <div style="display:flex;align-items:center;gap:9px;">
+              <span class="app-avatar" style="width:36px;height:36px;background:${avBg};font-size:12px;">${init}</span>
+              <div>
+                <div style="font-size:13.5px;font-weight:600;">${peer}</div>
+                <div style="font-size:11.5px;color:var(--brand);">${isFree ? 'Saved contact · Free' : 'Available now'}</div>
+              </div>
+            </div>
+            <div style="text-align:right;font-size:11px;color:var(--mute);">
+              <strong class="tabular" style="font-size:13.5px;color:var(--ink);">${rate}</strong><br/>USDC / min
+            </div>
+          </div>
+
+          <div style="margin-top:8px;display:flex;gap:6px;">
+            <span class="app-pill brand">Wallet verified</span>
+            <span class="app-pill good">${isFree ? 'Free contact' : 'Escrow secured'}</span>
+          </div>
+
+          <div style="margin-top:14px;font-size:13px;font-weight:600;">How billing works</div>
+          <ol class="bill-steps">
+            <li>
+              <div class="bill-rail"><span class="bill-dot"></span><span class="bill-line"></span></div>
+              <div style="flex:1;display:flex;justify-content:space-between;margin-top:-2px;">
+                <div><div style="font-size:10.5px;color:var(--mute);">Step 1</div>${isFree ? 'No escrow required' : 'Lock budget in escrow'}</div>
+                <strong>${bud} USDC</strong>
+              </div>
+            </li>
+            <li>
+              <div class="bill-rail"><span class="bill-dot s2"></span><span class="bill-line"></span></div>
+              <div style="flex:1;display:flex;justify-content:space-between;margin-top:-2px;">
+                <div><div style="font-size:10.5px;color:var(--mute);">Step 2</div>${peer}’s phone rings</div>
+                <strong>30 s max</strong>
+              </div>
+            </li>
+            <li>
+              <div class="bill-rail"><span class="bill-dot s3"></span></div>
+              <div style="flex:1;display:flex;justify-content:space-between;margin-top:-2px;">
+                <div><div style="font-size:10.5px;color:var(--mute);">Step 3</div>Signed every 3 s</div>
+                <strong>${isFree ? 'Free' : 'per second'}</strong>
+              </div>
+            </li>
+          </ol>
+        `;
+      }
+      if (immediate) {
+        dialOled.className = bg;
+        dialScreen.innerHTML = html;
+        return;
+      }
+      dialScreen.classList.add('swapping');
+      setTimeout(() => {
+        dialOled.className = bg;
+        dialScreen.innerHTML = html;
+        dialScreen.classList.remove('swapping');
+      }, 170);
+    }
+    renderDial('paid', true, false);
+    document.querySelectorAll('[data-dial-mode]').forEach((b) => {
+      b.addEventListener('click', () => {
+        pauseSlideAutoplayTemporarily(2);
+        renderDial(b.dataset.dialMode, false, false);
+      });
+    });
+    triggerDialBtn.addEventListener('click', () => {
+      pauseSlideAutoplayTemporarily(2);
+      renderDial(dialMode === 'ringing' ? 'paid' : 'ringing', false, false);
+    });
+
+    /* 4. SLIDE 04: EXACT ActiveCallView (In call) LIVE CLOCK & METERS */
+    const LIVE_KINDS = ['paid', 'free', 'controls'];
+    let liveKind = 'paid';
+    let liveStep = 'paid';
+    let liveMuted = false;
+    let liveSpeaker = false;
+    let liveRunning = true;
+    let liveSecs = 134; // 02:14
+    let controlsDemoTimer = 0;
+
+    function updateLiveReadout() {
+      const m = String(Math.floor(liveSecs / 60)).padStart(2, '0');
+      const s = String(liveSecs % 60).padStart(2, '0');
+      document.getElementById('live-clock').textContent = `${m}:${s}`;
+      if (liveKind === 'paid') {
+        const ratePerSec = 0.252 / 60;
+        const billedSecs = Math.floor(liveSecs / 3) * 3;
+        const owed = billedSecs * ratePerSec;
+        const left = Math.max(0, 10 - owed);
+        document.getElementById('m-rate').textContent = '0.2520';
+        document.getElementById('m-owed').textContent = owed.toFixed(4);
+        document.getElementById('m-left').textContent = left.toFixed(4);
+      } else {
+        document.getElementById('m-rate').textContent = '0.0000';
+        document.getElementById('m-owed').textContent = '0.0000';
+        document.getElementById('m-left').textContent = 'Free';
+      }
+    }
+
+    function applyLiveStep(step, isAuto = false) {
+      clearTimeout(controlsDemoTimer);
+      liveStep = step;
+      pulseAutoBar('[data-live-kind]', (b) => b.dataset.liveKind === step, 3400, isAuto);
+
+      const muteBtn = document.getElementById('btn-mute');
+      const spkBtn = document.getElementById('btn-speaker');
+      if (step === 'controls') {
+        liveKind = 'paid';
+        liveRunning = true;
+        liveMuted = false;
+        liveSpeaker = true;
+        muteBtn.classList.remove('active');
+        spkBtn.classList.add('active');
+        document.getElementById('live-av').textContent = 'LR';
+        document.getElementById('live-av').style.background = '#c9dcff';
+        document.getElementById('live-peer').textContent = '@lara';
+        document.getElementById('live-phase-pill').textContent = 'In call';
+        document.getElementById('live-conn').textContent = 'Loudspeaker active';
+        document.getElementById('live-status').textContent = 'Controls ready — mute or switch speaker anytime.';
+        updateLiveReadout();
+        controlsDemoTimer = setTimeout(() => {
+          if (liveStep !== 'controls') return;
+          liveSpeaker = false;
+          liveMuted = true;
+          spkBtn.classList.remove('active');
+          muteBtn.classList.add('active');
+          document.getElementById('live-conn').textContent = 'Microphone muted';
+        }, 1600);
+        return;
+      }
+
+      liveKind = step;
+      liveRunning = true;
+      liveMuted = false;
+      liveSpeaker = false;
+      muteBtn.classList.remove('active');
+      spkBtn.classList.remove('active');
+      const isPaid = liveKind === 'paid';
+      document.getElementById('live-av').textContent = isPaid ? 'LR' : 'LK';
+      document.getElementById('live-av').style.background = isPaid ? '#c9dcff' : '#d6f6e6';
+      document.getElementById('live-peer').textContent = isPaid ? '@lara' : '@luka';
+      document.getElementById('live-phase-pill').textContent = 'In call';
+      document.getElementById('live-conn').textContent = 'Audio connected';
+      document.getElementById('live-status').textContent = isPaid
+        ? 'Payments are up to date.'
+        : 'Saved contact call — no USDC locked.';
+      updateLiveReadout();
+    }
+
+    document.querySelectorAll('[data-live-kind]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        pauseSlideAutoplayTemporarily(3);
+        applyLiveStep(btn.dataset.liveKind, false);
+      });
+    });
+    document.getElementById('btn-mute').addEventListener('click', (e) => {
+      pauseSlideAutoplayTemporarily(3);
+      clearTimeout(controlsDemoTimer);
+      liveMuted = !liveMuted;
+      e.currentTarget.classList.toggle('active', liveMuted);
+      document.getElementById('live-conn').textContent = liveMuted ? 'Microphone muted' : 'Audio connected';
+    });
+    document.getElementById('btn-speaker').addEventListener('click', (e) => {
+      pauseSlideAutoplayTemporarily(3);
+      clearTimeout(controlsDemoTimer);
+      liveSpeaker = !liveSpeaker;
+      e.currentTarget.classList.toggle('active', liveSpeaker);
+      document.getElementById('live-conn').textContent = liveSpeaker ? 'Loudspeaker active' : 'Audio connected';
+    });
+    document.getElementById('btn-endcall').addEventListener('click', () => {
+      pauseSlideAutoplayTemporarily(3);
+      clearTimeout(controlsDemoTimer);
+      liveRunning = !liveRunning;
+      document.getElementById('live-phase-pill').textContent = liveRunning ? 'In call' : 'Paused';
+      document.getElementById('live-conn').textContent = liveRunning ? 'Audio connected' : 'Preview paused';
+    });
+    setInterval(() => {
+      if (!liveRunning) return;
+      liveSecs++;
+      updateLiveReadout();
+    }, 1000);
+    applyLiveStep('paid', false);
+
+    /* 5. Sculpted Studio Voice Pass Tilt + Chart Ranges (Slide 5) */
+    const passEl = document.getElementById('studio-pass');
+    let passTX = 0, passTY = 0, passCX = 0, passCY = 0;
+    if (passEl && !prefersReduced) {
+      passEl.addEventListener('pointermove', (e) => {
+        const r = passEl.getBoundingClientRect();
+        const nx = (e.clientX - r.left) / r.width;
+        const ny = (e.clientY - r.top) / r.height;
+        passTY = (nx - 0.5) * 14;
+        passTX = (0.5 - ny) * 10;
+        passEl.style.setProperty('--mx', `${(nx * 100).toFixed(1)}%`);
+        passEl.style.setProperty('--my', `${(ny * 100).toFixed(1)}%`);
+      });
+      passEl.addEventListener('pointerleave', () => { passTX = 0; passTY = 0; });
+    }
+
+    const CHART_KEYS = ['1H', '1D', '1W', '1M', '1Y'];
+    const CHART_PATHS = {
+      '1H': { label: '06m 14s · Free contacts', line: 'M0,126 C110,120 180,96 280,104 C380,112 480,70 640,62' },
+      '1D': { label: '14m 42s · +0.51 USDC', line: 'M0,132 C100,108 170,118 260,76 C350,42 460,82 640,38' },
+      '1W': { label: '42m 18s · +1.35 USDC', line: 'M0,115 C90,110 140,72 220,86 C300,100 370,42 460,56 C530,66 590,26 640,22' },
+      '1M': { label: '3h 12m · +4.80 USDC', line: 'M0,128 C120,98 200,106 310,64 C420,30 510,48 640,18' },
+      '1Y': { label: '28h 40m · +24.60 USDC', line: 'M0,140 C130,124 230,92 340,74 C450,52 540,32 640,14' }
+    };
+    let chartIdx = 2; // '1W'
+    function selectChartRange(key) {
+      chartIdx = Math.max(0, CHART_KEYS.indexOf(key));
+      document.querySelectorAll('.range-btn').forEach((b) => b.classList.toggle('active', b.dataset.r === key));
+      const cfg = CHART_PATHS[key];
+      document.getElementById('chart-headline').textContent = cfg.label;
+      document.getElementById('chart-line').setAttribute('d', cfg.line);
+      document.getElementById('chart-area').setAttribute('d', `${cfg.line} L640,155 L0,155 Z`);
+    }
+    document.querySelectorAll('.range-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        pauseSlideAutoplayTemporarily(4);
+        selectChartRange(btn.dataset.r);
+      });
+    });
+
+    /* 6. Safety Tabs + Rolling Counters (Slide 6) */
+    const TRUST_DATA = [
+      { title: 'Your wallet stays yours. Always.', body: 'Nomino never holds your balance or takes custody of your funds. Sign in with Google or email to get your own wallet, and export your private key whenever you want.', m1: '0%', l1: 'Funds held by Nomino', m2: '100%', l2: 'Your wallet, your keys' },
+      { title: 'Your calls go straight between devices.', body: 'Voice audio is encrypted end to end and never touches the blockchain. Even on strict Wi-Fi or mobile networks, your conversation stays locked and private.', m1: 'Direct', l1: 'Encrypted device-to-device audio', m2: '0', l2: 'Calls recorded or stored' },
+      { title: 'Block anyone without tipping them off.', body: 'Your Nomino ID is separate from your phone number, email, and wallet address. Blocked callers never see whether you are online, offline, or ignoring them.', m1: 'Private', l1: 'ID separate from your wallet', m2: 'Zero', l2: 'Online status shared' },
+      { title: 'Every login and call link locks automatically.', body: 'Your account session is protected against browser hijacking, and every live call uses a private one-time pass that expires automatically in 30 seconds.', m1: '30 sec', l1: 'One-time call pass expiry', m2: 'Locked', l2: 'Protected sign-in sessions' }
+    ];
+    const trustUnderline = document.getElementById('trust-underline');
+    const trustTabsWrap = document.getElementById('trust-tabs');
+    function moveUnderline(tab) {
+      if (!trustUnderline || !trustTabsWrap || !tab) return;
+      const tr = tab.getBoundingClientRect();
+      const pr = trustTabsWrap.getBoundingClientRect();
+      trustUnderline.style.width = `${tr.width}px`;
+      trustUnderline.style.transform = `translate3d(${tr.left - pr.left}px, 0, 0)`;
+    }
+    let trustIdx = 0;
+    let swapT = 0;
+    function selectTrustTab(idx) {
+      trustIdx = idx;
+      const tab = document.querySelector(`.trust-tab[data-tab="${idx}"]`);
+      if (!tab) return;
+      document.querySelectorAll('.trust-tab').forEach((t) => t.classList.toggle('active', t === tab));
+      moveUnderline(tab);
+      const d = TRUST_DATA[idx];
+      document.getElementById('trust-copy').classList.add('swapping');
+      document.getElementById('trust-stats').classList.add('swapping');
+      clearTimeout(swapT);
+      swapT = setTimeout(() => {
+        document.getElementById('trust-title').textContent = d.title;
+        document.getElementById('trust-body').textContent = d.body;
+        document.getElementById('trust-m1').textContent = d.m1;
+        document.getElementById('trust-l1').textContent = d.l1;
+        document.getElementById('trust-m2').textContent = d.m2;
+        document.getElementById('trust-l2').textContent = d.l2;
+        document.getElementById('trust-copy').classList.remove('swapping');
+        document.getElementById('trust-stats').classList.remove('swapping');
+      }, 200);
+    }
+    document.querySelectorAll('.trust-tab').forEach((tab) => {
+      tab.addEventListener('click', () => {
+        pauseSlideAutoplayTemporarily(5);
+        selectTrustTab(Number(tab.dataset.tab));
+      });
+    });
+
+    const kpiGrid = document.getElementById('kpi-grid');
+    if (kpiGrid) {
+      let counted = false;
+      const nums = kpiGrid.querySelectorAll('[data-count]');
+      const kpiIO = new IntersectionObserver((entries) => {
+        for (const e of entries) {
+          if (e.isIntersecting && !counted) {
+            counted = true;
+            nums.forEach((el, idx) => {
+              const target = parseFloat(el.dataset.count);
+              const suffix = el.dataset.suffix || '';
+              if (prefersReduced) { el.textContent = `${target}${suffix}`; return; }
+              const startAt = performance.now() + idx * 140;
+              const dur = 1900;
+              function tick(now) {
+                if (now < startAt) { requestAnimationFrame(tick); return; }
+                const raw = clamp((now - startAt) / dur, 0, 1);
+                const eased = 1 - Math.pow(1 - raw, 4.0);
+                el.textContent = `${Math.round(target * eased)}${suffix}`;
+                if (raw < 1) requestAnimationFrame(tick);
+                else el.textContent = `${target}${suffix}`;
+              }
+              requestAnimationFrame(tick);
+            });
+          } else if (!e.isIntersecting && counted) {
+            counted = false;
+            nums.forEach((el) => { el.textContent = `0${el.dataset.suffix || ''}`; });
+          }
+        }
+      }, { threshold: 0.3 });
+      kpiIO.observe(kpiGrid);
+    }
+
+    /* 7. Pricing Toggle (Slide 7) */
+    const PRICING_MODES = ['personal', 'creators'];
+    let pricingIdx = 0;
+    function selectPricingMode(mode) {
+      pricingIdx = mode === 'creators' ? 1 : 0;
+      document.querySelectorAll('.pt-btn').forEach((b) => b.classList.toggle('active', b.dataset.pmode === mode));
+      const c = mode === 'creators';
+      document.getElementById('p1-val').textContent = c ? 'VIP List' : 'Free';
+      document.getElementById('p1-note').textContent = c
+        ? 'Save close collaborators and clients to Contacts so they reach you free anytime.'
+        : 'Call anyone who saved your Nomino ID with zero wallet debit or escrow lock.';
+      document.getElementById('p2-val').innerHTML = c
+        ? '$0.25<span style="font-size:14px;opacity:0.65;"> / min</span>'
+        : '$0.00006<span style="font-size:14px;opacity:0.65;"> / min</span>';
+      document.getElementById('p2-note').textContent = c
+        ? 'Earn per second directly to your own Arc wallet for consultations and office hours.'
+        : 'Exact per-second USDC settlement on Arc Testnet with zero rounded-up minutes.';
+    }
+    document.querySelectorAll('.pt-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        pauseSlideAutoplayTemporarily(6);
+        selectPricingMode(btn.dataset.pmode);
+      });
+    });
+
+    /* 7b. BIDIRECTIONAL SCROLL-TRIGGERED PROCEDURE AUTOPLAY (SCROLL DOWN & SCROLL UP) */
+    let activeAutoTimer = 0;
+    let resumeAutoTimer = 0;
+
+    function stopAllAutoplay() {
+      clearInterval(activeAutoTimer);
+      clearTimeout(resumeAutoTimer);
+      clearTimeout(controlsDemoTimer);
+      activeAutoTimer = 0;
+      resumeAutoTimer = 0;
+      document.querySelectorAll('.step-btn.auto-run').forEach((el) => el.classList.remove('auto-run'));
+    }
+
+    function startSlideAutoplay(slideIdx, restartFromFirst = true) {
+      stopAllAutoplay();
+      if (prefersReduced) return;
+
+      if (slideIdx === 1) {
+        // Slide 2: Onboarding phases (0 -> 1 -> 2)
+        const startIdx = restartFromFirst ? 0 : obIdx;
+        renderOnboarding(startIdx, false, true);
+        activeAutoTimer = setInterval(() => {
+          renderOnboarding((obIdx + 1) % OB_TEMPLATES.length, false, true);
+        }, 3200);
+      } else if (slideIdx === 2) {
+        // Slide 3: Initiating a call (USDC -> Free -> Calling screen)
+        const startMode = restartFromFirst ? DIAL_MODES[0] : dialMode;
+        renderDial(startMode, false, true);
+        activeAutoTimer = setInterval(() => {
+          const next = DIAL_MODES[(DIAL_MODES.indexOf(dialMode) + 1) % DIAL_MODES.length];
+          renderDial(next, false, true);
+        }, 3200);
+      } else if (slideIdx === 3) {
+        // Slide 4: Live calls (Metered USDC -> Saved contact -> Live call controls)
+        const startStep = restartFromFirst ? LIVE_KINDS[0] : liveStep;
+        applyLiveStep(startStep, true);
+        activeAutoTimer = setInterval(() => {
+          const next = LIVE_KINDS[(LIVE_KINDS.indexOf(liveStep) + 1) % LIVE_KINDS.length];
+          applyLiveStep(next, true);
+        }, 3400);
+      } else if (slideIdx === 4) {
+        // Slide 5: Voice Pass & Chart timeframes
+        if (restartFromFirst) selectChartRange(CHART_KEYS[0]);
+        activeAutoTimer = setInterval(() => {
+          selectChartRange(CHART_KEYS[(chartIdx + 1) % CHART_KEYS.length]);
+        }, 2600);
+      } else if (slideIdx === 5) {
+        // Slide 6: Safety tabs
+        if (restartFromFirst) selectTrustTab(0);
+        activeAutoTimer = setInterval(() => {
+          selectTrustTab((trustIdx + 1) % TRUST_DATA.length);
+        }, 3400);
+      } else if (slideIdx === 6) {
+        // Slide 7: Transparent rates toggle
+        if (restartFromFirst) selectPricingMode(PRICING_MODES[0]);
+        activeAutoTimer = setInterval(() => {
+          selectPricingMode(PRICING_MODES[(pricingIdx + 1) % PRICING_MODES.length]);
+        }, 4200);
+      }
+    }
+
+    function pauseSlideAutoplayTemporarily(slideIdx) {
+      stopAllAutoplay();
+      if (prefersReduced) return;
+      resumeAutoTimer = setTimeout(() => {
+        if (activeSlideIdx === slideIdx) {
+          startSlideAutoplay(slideIdx, false);
+        }
+      }, 7500);
+    }
+
+    /* 8. WEIGHTED LIQUID SCROLL + ZOOM-OUT SLIDE DECK + UNIVERSAL SLIDE REVEAL */
+    const railDots = Array.from(document.querySelectorAll('.rail-dot'));
+    const progressBar = document.getElementById('scroll-progress');
+    const mbpLid = document.getElementById('mbp-lid');
+    const xmPhones = [
+      document.getElementById('xm-phone-1'),
+      document.getElementById('xm-phone-2'),
+      document.getElementById('xm-phone-3')
+    ];
+
+    const metrics = { vh: window.innerHeight, maxY: 1, desktop: window.innerWidth > 980, tops: [], heights: [] };
+    function recalcLayout() {
+      metrics.vh = window.innerHeight;
+      metrics.desktop = window.innerWidth > 980;
+      metrics.maxY = Math.max(1, document.documentElement.scrollHeight - metrics.vh);
+      metrics.tops = tracks.map((t) => t.offsetTop);
+      metrics.heights = tracks.map((t) => t.offsetHeight);
+      moveUnderline(document.querySelector('.trust-tab.active'));
+    }
+    let resizeT = 0;
+    window.addEventListener('resize', () => { clearTimeout(resizeT); resizeT = setTimeout(recalcLayout, 90); }, { passive: true });
+    recalcLayout();
+    window.addEventListener('load', recalcLayout, { once: true });
+
+    let targetY = window.scrollY;
+    let smoothY = targetY;
+    let lastWrittenY = targetY;
+    let wheelGlideActive = false;
+    let activeSlideIdx = 0;
+
+    function glideToSlide(idx) {
+      const dest = clamp(metrics.tops[idx] || 0, 0, metrics.maxY);
+      if (prefersReduced) {
+        targetY = smoothY = lastWrittenY = dest;
+        wheelGlideActive = false;
+        window.scrollTo(0, dest);
+        return;
+      }
+      if (!wheelGlideActive) smoothY = window.scrollY;
+      targetY = dest;
+      wheelGlideActive = true;
+    }
+    document.querySelectorAll('[data-goto]').forEach((el) => {
+      el.addEventListener('click', (e) => {
+        e.preventDefault();
+        glideToSlide(Number(el.dataset.goto));
+      });
+    });
+
+    if (!prefersReduced) {
+      window.addEventListener('wheel', (e) => {
+        if (e.ctrlKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+        e.preventDefault();
+        let dy = e.deltaY;
+        if (e.deltaMode === 1) dy *= 28;
+        else if (e.deltaMode === 2) dy *= metrics.vh;
+        dy = clamp(dy, -210, 210) * 0.54;
+        if (!wheelGlideActive) {
+          targetY = window.scrollY;
+          smoothY = targetY;
+          lastWrittenY = targetY;
+        }
+        targetY = clamp(targetY + dy, 0, metrics.maxY);
+        wheelGlideActive = true;
+      }, { passive: false });
+    }
+
+    window.addEventListener('scroll', () => {
+      const y = window.scrollY;
+      if (wheelGlideActive) {
+        if (Math.abs(y - lastWrittenY) <= 10) return;
+        wheelGlideActive = false;
+      }
+      targetY = y;
+      lastWrittenY = y;
+    }, { passive: true });
+    window.addEventListener('touchstart', () => { wheelGlideActive = false; }, { passive: true });
+    window.addEventListener('keydown', (e) => {
+      if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '].includes(e.key)) {
+        wheelGlideActive = false;
+      }
+    }, { passive: true });
+
+    // Track per-slide zoom-out / fade-in visibility smoothly in both directions
+    const slideVisible = slides.map((_, i) => i === 0);
+
+    let last = performance.now();
+    function masterTick(now) {
+      const dt = Math.min((now - last) / 1000, 0.05);
+      last = now;
+
+      if (prefersReduced) {
+        smoothY = window.scrollY;
+      } else if (wheelGlideActive) {
+        smoothY = damp(smoothY, targetY, 4.4, dt);
+        if (Math.abs(targetY - smoothY) < 0.22) {
+          smoothY = targetY;
+          wheelGlideActive = false;
+        }
+        window.scrollTo(0, smoothY);
+        lastWrittenY = window.scrollY;
+      } else {
+        const nativeY = window.scrollY;
+        smoothY = damp(smoothY, nativeY, 7.2, dt);
+        if (Math.abs(smoothY - nativeY) < 0.1) smoothY = nativeY;
+      }
+
+      const vh = metrics.vh;
+      if (progressBar) progressBar.style.transform = `scaleX(${clamp(smoothY / metrics.maxY, 0, 1).toFixed(4)})`;
+
+      let nearestIdx = 0;
+      const count = slides.length;
+      for (let i = 0; i < count; i++) {
+        const top = metrics.tops[i];
+        if (smoothY >= top - vh * 0.45) nearestIdx = i;
+
+        // Trigger smooth zoom-out + fade-in + word-by-word reveal RIGHT as user scrolls into each slide!
+        if (!prefersReduced) {
+          const shouldShow = (i === 0)
+            ? introDone
+            : (smoothY >= top - vh * 0.28 && (i === count - 1 || smoothY <= metrics.tops[i + 1] - vh * 0.12));
+          if (shouldShow !== slideVisible[i]) {
+            slideVisible[i] = shouldShow;
+            slides[i].classList.toggle('in-view', shouldShow);
+          }
+        }
+
+        if (!prefersReduced && metrics.desktop) {
+          const s = slides[i];
+          if (i < count - 1) {
+            const nextTop = metrics.tops[i + 1];
+            const outProgress = clamp((smoothY - (nextTop - vh)) / vh, 0, 1);
+            const eased = outProgress * outProgress * (3 - 2 * outProgress);
+            const scale = 1 - eased * 0.115;
+            const yShift = -eased * 34;
+            const radius = eased * 36;
+            s.style.transform = `translate3d(0, ${yShift.toFixed(2)}px, 0) scale(${scale.toFixed(4)})`;
+            s.style.borderRadius = `${radius.toFixed(1)}px`;
+            s.style.setProperty('--dim', (eased * 0.44).toFixed(3));
+          } else {
+            s.style.transform = 'none';
+            s.style.borderRadius = '0px';
+          }
+        }
+      }
+
+      if (!prefersReduced && metrics.desktop) {
+        // Gentle half-phone rise as each slide glides into focus
+        for (let p = 0; p < 3; p++) {
+          const ph = xmPhones[p];
+          if (!ph) continue;
+          const slideTop = metrics.tops[p + 1];
+          const enter = clamp(1 - (slideTop - smoothY) / vh, 0, 1);
+          const eased = 1 - Math.pow(1 - enter, 3);
+          ph.style.transform = `translate3d(0, ${((1 - eased) * 52).toFixed(2)}px, 0)`;
+        }
+        if (mbpLid && smoothY < vh * 1.2) {
+          const p = clamp(smoothY / 640, 0, 1);
+          mbpLid.style.transform = `rotateX(${((1 - p) * 5).toFixed(2)}deg)`;
+        }
+      }
+
+      if (nearestIdx !== activeSlideIdx) {
+        activeSlideIdx = nearestIdx;
+        railDots.forEach((d, idx) => d.classList.toggle('active', idx === activeSlideIdx));
+        startSlideAutoplay(activeSlideIdx, true);
+      }
+
+      if (passEl && !prefersReduced && activeSlideIdx >= 3 && activeSlideIdx <= 5) {
+        passCX = damp(passCX, passTX, 5.2, dt);
+        passCY = damp(passCY, passTY, 5.2, dt);
+        passEl.style.transform = `rotateX(${passCX.toFixed(2)}deg) rotateY(${passCY.toFixed(2)}deg)`;
+      }
+
+      requestAnimationFrame(masterTick);
+    }
+    requestAnimationFrame(masterTick);
+  </script>
+</body>
+</html>

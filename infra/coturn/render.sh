@@ -25,7 +25,16 @@ if [[ "$secret" == *$'\n'* || "$secret" == *"|"* || "$secret" == *"&"* || "$secr
   exit 1
 fi
 
-render() { sed -e "s|__TURN_SECRET__|${secret}|" -e "s|__TURN_REALM__|${realm}|" "$here/turnserver.conf"; }
+session_bps="${TURN_SESSION_BPS:?Set from measured bytes per second per relay session}"
+total_bps="${TURN_TOTAL_BPS:?Set from provisioned relay capacity in bytes per second}"
+if ! [[ "$session_bps" =~ ^[1-9][0-9]{0,12}$ && "$total_bps" =~ ^[1-9][0-9]{0,12}$ ]] || (( total_bps < session_bps )); then
+  echo "Set positive bandwidth limits with total capacity at least the per-session limit." >&2
+  exit 1
+fi
+render() {
+  sed -e "s|__TURN_SECRET__|${secret}|" -e "s|__TURN_REALM__|${realm}|" \
+      -e "s|__TURN_SESSION_BPS__|${session_bps}|" -e "s|__TURN_TOTAL_BPS__|${total_bps}|" "$here/turnserver.conf"
+}
 
 if [ -n "${1:-}" ]; then
   out="$1"

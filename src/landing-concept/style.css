@@ -1,0 +1,93 @@
+.nc{--ink:#1d2330;--mute:#5f6672;--mint:#3fd6a6;--blue:#2563eb;--line:#d5d8e0;color:var(--ink);background:white;font-family:Inter,Arial,sans-serif}
+.nc *{box-sizing:border-box}
+.nc-wrap,.nc-experience{width:min(1192px,90vw);margin-inline:auto}
+.nc-experience{width:100%}
+.nc a{text-decoration:none;color:inherit}
+.nc :is(button,a):focus-visible{outline:3px solid var(--blue);outline-offset:4px}
+.nc button{font:inherit;cursor:pointer}
+.nc [id]{scroll-margin-top:80px}
+.nc-header{background:rgba(255,255,255,.94);border-bottom:1px solid #eceef3;position:sticky;top:0;z-index:12;backdrop-filter:blur(14px)}
+.nc-nav,.nc-footer,.nc-actions,.nc-label,.nc-action,.nc-text-link,.nc-console-brand,.nc-console-meta,.nc-panel-head,.nc-art-caption,.nc-ledger,.nc-ledger span,.nc-demo-btn,.nc-network,.nc-tech .nc-wrap,.nc-tech strong{display:flex;align-items:center}
+.nc-nav{height:76px;justify-content:space-between}
+.nc-nav nav{display:flex;align-items:center;gap:34px;font-size:14px;color:#4b5563}
+.nc-nav nav a:hover,.nc-text-link:hover,.nc-footer a:hover{color:var(--blue)}
+.nc-action{justify-content:center;gap:16px;font-size:14px;font-weight:600;line-height:1;padding:16px 22px;border-radius:100px;background:var(--ink);color:#fff!important;transition:background .2s,transform .2s}
+.nc-action:hover{background:#2b3446;transform:translateY(-2px)}
+.nc-nav .nc-action{padding:12px 19px}
+.nc-hero{overflow:hidden;background:linear-gradient(110deg,#fff 16%,#f5f6f9 65%,#e4f7ee 118%);isolation:isolate}
+.nc-hero-grid{display:grid;grid-template-columns:.94fr 1.06fr;align-items:center;position:relative;min-height:clamp(520px,42vw,655px)}
+.nc-hero-text{z-index:2;padding:58px 0 66px}
+.nc-label,.nc-console-meta,.nc-art-caption,.nc-network{font-family:ui-monospace,'SFMono-Regular',Consolas,monospace}
+.nc-label{font-size:11px;font-weight:600;letter-spacing:.11em;text-transform:uppercase;gap:10px}
+.nc-dot{background:var(--mint);width:8px;height:8px;display:inline-block;border-radius:50%;box-shadow:0 0 0 4px #3fd6a620}
+.nc h1,.nc h2,.nc h3,.nc p{margin:0}
+.nc h1{font-weight:560;font-size:clamp(76px,7.9vw,118px);line-height:.93;letter-spacing:-.085em;margin:27px 0 23px}
+.nc h1 em,.nc h2 em{font-family:Georgia,'Times New Roman',serif;font-weight:400;letter-spacing:-.082em}
+.nc-hero-text>p{color:#4b5563;max-width:385px;font-size:clamp(15px,1.19vw,18px);line-height:1.65}
+.nc-actions{gap:24px;margin-top:31px}
+.nc-text-link{gap:9px;font-size:14px;font-weight:600}
+.nc-art{position:relative;isolation:isolate;aspect-ratio:1.1;width:113%;margin-left:-5%;display:grid;place-items:center}
+.nc-art-grid{position:absolute;inset:0 -10%;z-index:-2;background-image:radial-gradient(#91a2b6 0.8px,transparent .9px);background-size:16px 16px;opacity:.43;mask-image:radial-gradient(ellipse at center,black 17%,transparent 69%)}
+.nc-art img{width:86%;height:82%;object-fit:contain;position:relative;z-index:1;will-change:transform}
+.nc-shadow{position:absolute;bottom:11%;left:18%;width:70%;height:8%;background:radial-gradient(ellipse at center,#1d233043,transparent 66%);filter:blur(10px)}
+.nc-art-caption{position:absolute;right:10%;bottom:9%;gap:10px;font-size:10px;letter-spacing:.06em;color:#4b5563}
+.nc-art-caption svg{color:#3f826c}
+.nc-tech{border-block:1px solid #eceef3;background:#fff}
+.nc-tech .nc-wrap{min-height:76px;gap:clamp(12px,5vw,75px);justify-content:center}
+.nc-tech .nc-wrap>span{font-size:12px;color:var(--mute)}
+.nc-tech strong{gap:6px;font-size:21px;font-weight:600;letter-spacing:-.055em;color:#535e70}
+.nc-tech svg{width:19px}
+.nc-section-intro,.nc-faq,.nc-cta{display:flex;justify-content:space-between;align-items:end;gap:35px}
+.nc-experience,.nc-how,.nc-faq{padding:90px 0}
+.nc-dash{width:24px;height:2px;display:inline-block;background:linear-gradient(90deg,var(--mint),var(--blue))}
+.nc h2{margin-top:18px;font-size:clamp(48px,5.2vw,78px);line-height:.99;font-weight:530;letter-spacing:-.075em}
+.nc-section-intro>p,.nc-steps p,.nc-questions p{font-size:16px;line-height:1.65;color:var(--mute)}
+.nc-section-intro>p{max-width:315px;margin-bottom:4px}
+.nc-console{border-radius:28px;background:var(--ink);color:white;margin-top:39px;padding:clamp(18px,3.3vw,47px);display:grid;grid-template-columns:.75fr 1.25fr;gap:clamp(22px,6vw,95px);box-shadow:0 24px 48px -40px #1d2330ae}
+.nc-console-menu{display:flex;flex-direction:column;padding:8px 0;align-items:stretch}
+.nc-console-brand{gap:10px;font-weight:650;font-size:23px;letter-spacing:-.055em}
+.nc-console-brand svg{color:var(--mint)}
+.nc-console-menu nav{display:grid;gap:5px;margin:auto 0}
+.nc-console-menu nav button{display:flex;align-items:center;gap:11px;color:#c6ccd8;font-size:15px;text-align:left;padding:13px 14px;border-radius:11px;border:1px solid transparent}
+.nc-console-menu nav button[aria-pressed=true]{color:white;background:#fff1;border-color:#fff2}
+.nc-console-menu nav button[aria-pressed=true] svg:first-child{color:var(--mint)}
+.nc-console-menu nav button svg:last-child{margin-left:auto}
+.nc-console-meta{gap:10px;font-size:11px;color:#cbd1da}
+.nc-panel{border-radius:19px;overflow:hidden;color:var(--ink);background:linear-gradient(135deg,#f1fbf6,#e9f0ff 75%,#f5f6f9);min-height:365px;padding:22px 25px;animation:nc-fade .33s ease-out both}
+.nc-panel-head{justify-content:space-between;gap:8px;font-weight:600;font-size:14px}
+.nc-network{border:1px solid #1d233018;border-radius:30px;padding:5px 9px;font-size:10px;font-weight:400}
+.nc-demo-call{text-align:center;display:flex;flex-direction:column;align-items:center;padding:18px 0 0}
+.nc-avatar,.nc-history-icon{border-radius:50%;background:linear-gradient(140deg,#cfe0ff,#bfeedd);display:grid;place-items:center}
+.nc-avatar{width:49px;height:49px;font-size:24px;font-family:Georgia,serif}
+.nc-person{font-size:19px;letter-spacing:-.04em;font-weight:600;margin:4px 0}
+.nc-sub{color:var(--mute);font-size:13px}
+.nc-wave{display:flex;align-items:center;gap:3px;height:54px;max-width:100%;overflow:hidden;margin:10px 0 4px}
+.nc-wave i{width:3px;border-radius:20px;background:linear-gradient(#3fd6a6,#2563eb)}
+.nc-wave.is-playing i{animation:nc-pulse .65s ease-in-out infinite alternate}
+.nc-timer{font-variant-numeric:tabular-nums;font-size:23px;letter-spacing:-.04em}
+.nc-demo-btn{border-radius:24px;background:var(--ink);color:white;padding:9px 16px;gap:7px;font-size:12px!important;margin-top:9px}
+.nc-wallet,.nc-history{padding:29px 6px}
+.nc-wallet>strong{display:block;font-size:clamp(34px,4vw,64px);letter-spacing:-.065em;margin:9px 0 28px;font-weight:540}
+.nc-wallet small{font-size:14px;letter-spacing:0}
+.nc-ledger,.nc-history>div{display:flex;align-items:center;justify-content:space-between;gap:13px;padding:13px 0;border-top:1px solid #1d233021;font-size:13px}
+.nc-ledger span{gap:8px}
+.nc-history-icon{height:36px;width:36px}
+.nc-history>div>span:nth-child(2){flex:1}.nc-history small{display:block;color:var(--mute);margin-top:2px}
+.nc-how,.nc-faq{border-top:1px solid #d5d8e0}
+.nc-steps{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;margin-top:38px}
+.nc-steps article{min-height:210px;border-radius:16px;padding:26px;background:var(--canvas,#f5f6f9)}
+.nc-steps article:first-child{background:#e4f7ee}.nc-steps article:nth-child(2){background:#eaf1ff}
+.nc-steps article svg{margin-bottom:42px}.nc h3{font-size:23px;letter-spacing:-.05em;font-weight:600}
+.nc-steps p{font-size:14px;margin-top:8px;max-width:31ch}
+.nc-faq{align-items:start}.nc-questions{width:min(55%,650px)}
+.nc-questions>div{border-bottom:1px solid var(--line)}
+.nc-questions button{width:100%;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:19px 0;text-align:left;font-weight:600;font-size:16px;letter-spacing:-.025em}
+.nc-questions button svg{width:15px;flex-shrink:0}.nc-questions p{font-size:14px;padding-bottom:20px;max-width:58ch}
+.nc-cta{padding:45px clamp(24px,5vw,72px);background:linear-gradient(110deg,#1d2330 40%,#2b3446);border-radius:22px;color:white;align-items:center}
+.nc-cta h2{margin:0}.nc-cta p{margin-top:10px;color:#d5d8e0;font-size:15px}
+.nc-action-light{background:#bfeedd;color:var(--ink)!important}.nc-action-light:hover{background:#e4f7ee}
+.nc-footer{justify-content:space-between;gap:18px;padding:33px 0;font-size:12px;color:var(--mute)}.nc-footer>div{color:var(--ink)}
+@keyframes nc-pulse{to{transform:scaleY(.37)}}@keyframes nc-fade{from{opacity:.5;transform:translateY(5px)}to{opacity:1;transform:none}}
+@media(max-width:790px){.nc-nav{height:64px}.nc-nav nav{gap:15px;font-size:12px}.nc-hero-grid{min-height:430px}.nc h1{font-size:clamp(60px,9vw,78px)}.nc-art{width:120%;margin-left:-6%}.nc-experience,.nc-how,.nc-faq{padding:62px 0}.nc-console{gap:20px;grid-template-columns:.65fr 1.35fr}.nc-steps{gap:12px}.nc-steps article{padding:18px}}
+@media(max-width:600px){.nc-nav nav{display:none}.nc-hero-grid{grid-template-columns:1fr}.nc-hero-text{padding:38px 0 0}.nc h1{font-size:clamp(67px,17vw,92px);margin-block:20px 14px}.nc-hero-text>p{font-size:15px;max-width:31ch}.nc-art{width:100%;margin:0;aspect-ratio:1.55}.nc-art img{height:95%}.nc-art-caption{bottom:5%;right:1%}.nc-actions{margin-top:21px}.nc-tech .nc-wrap{min-height:58px;justify-content:space-between;gap:6px}.nc-tech strong{font-size:16px}.nc-tech svg{width:14px}.nc-tech .nc-wrap>span{font-size:11px}.nc-section-intro,.nc-faq,.nc-cta{flex-direction:column;align-items:start;gap:21px}.nc-console{display:flex;flex-direction:column;padding:13px;border-radius:20px}.nc-console-menu{padding:2px 0}.nc-console-brand{display:none}.nc-console-menu nav{display:flex;justify-content:space-between;gap:3px}.nc-console-menu nav button{flex:1;justify-content:center;font-size:13px;padding:9px 5px;gap:5px}.nc-console-menu nav button svg:last-child,.nc-console-meta{display:none}.nc-panel{min-height:345px;padding:18px}.nc-steps{grid-template-columns:1fr}.nc-steps article{min-height:auto;padding:23px}.nc-steps article svg{float:right;margin:0}.nc-steps h3{padding-right:35px}.nc-questions{width:100%}.nc-footer{flex-wrap:wrap}.nc-footer>div span{font-size:19px}.nc-footer>a{margin-left:auto}}
+@media(prefers-reduced-motion:reduce){.nc *, .nc *::before{animation:none!important;transition:none!important}.nc-art img{will-change:auto}}

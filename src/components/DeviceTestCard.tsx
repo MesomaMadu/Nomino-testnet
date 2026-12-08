@@ -99,7 +99,7 @@ export function DeviceTestCard() {
           {line(result.stun, 'Your network can find a route to the other person.', 'No public route was found. Calls may fail on this network.')}
           {result.turnConfigured
             ? line(result.relay, 'The relay server is reachable.', 'The relay server could not be reached.')
-            : line(false, '', 'No relay server is configured yet, so calls behind strict firewalls may fail.')}
+            : <li>Relay access is checked during a call.</li>}
         </ul>
       )}
     </section>

@@ -102,6 +102,10 @@ export const config = {
   maxMessagesPerSecond: 40,
   /** A socket whose unsent output exceeds this is closed (backpressure). */
   maxBufferedBytes: 64 * 1024,
+  maxSocketsPerUser: 8,
+  maxPendingSignalMessages: 512,
+  maxPendingPerSocket: 32,
+  maxPushSubscriptions: 5,
   /** ICE messages one participant may send per call. */
   maxIcePerCall: 100,
   /** The call needs a budget covering at least this many blocks at call start. */

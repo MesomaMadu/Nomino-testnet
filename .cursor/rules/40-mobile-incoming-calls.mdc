@@ -1,0 +1,26 @@
+---
+description: Incoming-call reliability on mobile (PWA limits, push, CallKit). Apply to client and push code.
+globs: **/*push*,**/*push*/**,**/*pwa*,**/*pwa*/**,**/*service-worker*,**/*serviceworker*,**/manifest.webmanifest,**/native/**,**/capacitor*,**/*callkit*
+alwaysApply: false
+---
+# Incoming calls on mobile
+
+## Reality
+- A backgrounded iOS PWA loses its WebSocket quickly and cannot ring like a phone call.
+- iOS Web Push (16.4+) works only for web apps added to the Home Screen, and permission must be requested from a user tap. It shows an ordinary notification. It cannot ring or wake the audio stack. Show an "Add to Home Screen" guide on iOS before promising notifications.
+- So a pure PWA is NOT a phone line. Do not market or label it as one.
+
+## v1 behavior (PWA/website)
+- Frame v1 as in-app, link-based, or scheduled calls. The callee must have the app open to ring.
+- Show a persistent banner on the callee side: "Keep Nomino open to receive calls."
+- If the callee is inactive, caller sees "Calling" and a push is sent. A missed call is recorded and shown as "Missed call" with a call-back button.
+
+## Before claiming always-on calling
+- Wrap with Capacitor (or React Native) and add:
+  - iOS: PushKit VoIP push + CallKit. On iOS 13+, EVERY VoIP push must be reported to CallKit immediately, before the push handler returns, or iOS terminates the app and repeated failures stop VoIP push delivery. So: report first, decide later. If the call was already cancelled or timed out, still report it, then end it right away with the end-call reason. Send VoIP pushes only for real incoming calls, never for presence pings, messages, or voice-note alerts (use normal push for those).
+  - Android: high-priority FCM + ConnectionService / full-screen intent notification.
+- Native wrapper must reuse the same server state machine (docs/call-flow-spec.md). Do not fork call logic.
+
+## Rules
+- Do not poll to fake presence. Presence comes from heartbeats (10-call-lifecycle.mdc).
+- Request microphone permission before dialing, not after answer.

@@ -1,8 +1,15 @@
 node_modules
+.nomino-local/
 dist
+dist-mobile
+android/.gradle
+android/app/build
+android/build
+android/local.properties
 .env
 .env.*
 .circle
 recovery_file*
 *.log
+previews/
 !.env.example

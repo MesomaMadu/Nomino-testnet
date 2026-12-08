@@ -1,0 +1,47 @@
+diff --git a/dist/esm/src/W3mFrameSchema.js b/dist/esm/src/W3mFrameSchema.js
+index fd31ff1f1cb8294ef338c4e48118ac61adbe70f6..2c1e09f06ff1a9c2e0f956d793865e087d58f76b 100644
+--- a/dist/esm/src/W3mFrameSchema.js
++++ b/dist/esm/src/W3mFrameSchema.js
+@@ -364,11 +364,11 @@ export const WalletGrantPermissionsRequest = z.object({
+ });
+ export const WalletRevokePermissionsRequest = z.object({
+     method: z.literal('wallet_revokePermissions'),
+-    params: z.any()
++    params: z.any().optional()
+ });
+ export const WalletGetAssetsRequest = z.object({
+     method: z.literal('wallet_getAssets'),
+-    params: z.any()
++    params: z.any().optional()
+ });
+ export const FrameSession = z.object({
+     token: z.string()
+@@ -548,7 +548,7 @@ export const W3mFrameSchema = {
+         payload: FrameGetChainIdResponse
+     }))
+         .or(EventSchema.extend({ type: zType('FRAME_RPC_REQUEST_ERROR'), payload: zError }))
+-        .or(EventSchema.extend({ type: zType('FRAME_RPC_REQUEST_SUCCESS'), payload: RpcResponse }))
++        .or(EventSchema.extend({ type: zType('FRAME_RPC_REQUEST_SUCCESS'), payload: RpcResponse.optional() }))
+         .or(EventSchema.extend({ type: zType('FRAME_SESSION_UPDATE'), payload: FrameSession }))
+         .or(EventSchema.extend({ type: zType('FRAME_UPDATE_EMAIL_ERROR'), payload: zError }))
+         .or(EventSchema.extend({
+diff --git a/dist/types/src/W3mFrameSchema.d.ts b/dist/types/src/W3mFrameSchema.d.ts
+index 1a7d29f75ece04bff190a7e610ad2e67bf162224..72497995973922cfd7d8e1326a8813b66924ea49 100644
+--- a/dist/types/src/W3mFrameSchema.d.ts
++++ b/dist/types/src/W3mFrameSchema.d.ts
+@@ -1,4 +1,4 @@
+-import { z } from 'zod';
++import { z } from 'zod/v3';
+ import type { AdapterType, AppKitSdkVersion, SdkFramework } from '@reown/appkit-common';
+ export type SdkType = 'w3m' | 'appkit';
+ export type SdkVersion = `${SdkFramework}-${AdapterType}-${string}` | AppKitSdkVersion | undefined;
+diff --git a/dist/types/src/W3mFrameTypes.d.ts b/dist/types/src/W3mFrameTypes.d.ts
+index 46a8d8af4be4823f4ad8c33a46547b031a062906..03dc4068afcfbad361e650f471c014733cfd2c23 100644
+--- a/dist/types/src/W3mFrameTypes.d.ts
++++ b/dist/types/src/W3mFrameTypes.d.ts
+@@ -1,4 +1,4 @@
+-import { z } from 'zod';
++import { z } from 'zod/v3';
+ import type { CaipNetworkId, ChainNamespace } from '@reown/appkit-common';
+ import type { W3mFrameRpcConstants } from './W3mFrameConstants.js';
+ import { AppConnectEmailRequest, AppConnectOtpRequest, AppConnectSocialRequest, AppGetSocialRedirectUriRequest, AppGetUserRequest, AppSetPreferredAccountRequest, AppSwitchNetworkRequest, AppSyncDappDataRequest, AppSyncThemeRequest, AppUpdateEmailPrimaryOtpRequest, AppUpdateEmailRequest, AppUpdateEmailSecondaryOtpRequest, FrameConnectEmailResponse, FrameConnectFarcasterResponse, FrameConnectSocialResponse, FrameGetChainIdResponse, FrameGetFarcasterUriResponse, FrameGetSmartAccountEnabledNetworksResponse, FrameGetSocialRedirectUriResponse, FrameGetUserResponse, FrameIsConnectedResponse, FrameReadyResponse, FrameSession, FrameSetPreferredAccountResponse, FrameSwitchNetworkResponse, FrameUpdateEmailResponse, FrameUpdateEmailSecondaryOtpResponse, RcpEthGetBlockTransactionCountByHash, RcpEthGetBlockTransactionCountByNumber, RpcEthAccountsRequest, RpcEthBlockNumber, RpcEthCall, RpcEthChainId, RpcEthEstimateGas, RpcEthFeeHistory, RpcEthGasPrice, RpcEthGetAccount, RpcEthGetBalance, RpcEthGetBlockByNumber, RpcEthGetBlockReceipts, RpcEthGetBlockyByHash, RpcEthGetCode, RpcEthGetFilter, RpcEthGetFilterLogs, RpcEthGetLogs, RpcEthGetProof, RpcEthGetStorageAt, RpcEthGetTransactionByBlockHashAndIndex, RpcEthGetTransactionByBlockNumberAndIndex, RpcEthGetTransactionByHash, RpcEthGetTransactionCount, RpcEthGetTransactionReceipt, RpcEthGetUncleCountByBlockHash, RpcEthGetUncleCountByBlockNumber, RpcEthMaxPriorityFeePerGas, RpcEthNewBlockFilter, RpcEthNewFilter, RpcEthNewPendingTransactionFilter, RpcEthSendRawTransaction, RpcEthSendTransactionRequest, RpcEthSignTypedDataV4, RpcEthSyncing, RpcPersonalSignRequest, RpcResponse, RpcSolanaSignAllTransactionsRequest, RpcSolanaSignAndSendTransactionRequest, RpcSolanaSignMessageRequest, RpcSolanaSignTransactionRequest, RpcUnistallFilter, W3mFrameSchema, WalletGetAssetsRequest, WalletGetCallsReceiptRequest, WalletGetCapabilitiesRequest, WalletGrantPermissionsRequest, WalletRevokePermissionsRequest, WalletSendCallsRequest } from './W3mFrameSchema.js';

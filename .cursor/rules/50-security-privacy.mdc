@@ -1,0 +1,17 @@
+---
+description: Privacy, abuse, and security rules for the whole app.
+alwaysApply: true
+---
+# Security and privacy
+
+- On-chain settlement reveals payer, payee, and amount. Per-second activity is already hidden by off-chain vouchers. Reduce leakage with batched settlements; fresh settlement addresses only help if the funding of each address is not linkable to the main wallet. Do not claim more privacy than this in UI copy.
+- No FHE/ZK privacy layer in v1.
+- Presence: never reveal online status outside a call attempt. Creator profile pages must not show live availability.
+- Blocks are invisible: a blocked caller sees the same "Calling" then "No answer" as for an unreachable callee, with the same timing. No distinct "unavailable" state.
+- Rate-limit: dial attempts, presence checks, TURN credential requests, signaling messages, reports.
+- Session keys: memory only, one per call, never written to localStorage/IndexedDB.
+- Deposit per call is capped. A leaked session key can never cost more than that call's deposit.
+- Abuse reporting: after any call (live or voice note) either side can Report and Block from the summary screen. A report stores only call id, handles, timestamps and the reporter's note. No audio is recorded or retained. Voice-note ciphertext cannot be inspected by the server, so only the reporter can choose to share the decrypted note. Repeat offenders: rate-limit or suspend handles.
+- No PSTN/SIP bridging. It brings KYC, caller-ID compliance, and telecom spam obligations that conflict with the wallet-to-wallet model.
+- Validate all user-supplied handles and display names. Escape in UI.
+- Nomino IDs are public and non-secret, generated from a CSPRNG, never derived from wallet or email, never reused, and never an authentication factor. No endpoint may reveal whether an ID exists (docs/identity-spec.md).

@@ -18,6 +18,7 @@ import { createRoot } from 'react-dom/client'
 import { PrivyProvider } from '@privy-io/react-auth'
 import { WagmiProvider } from '@privy-io/wagmi'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { MotionConfig } from 'framer-motion'
 import { Toaster } from 'sonner'
 import { config } from './config'
 import App from './App'
@@ -42,7 +43,7 @@ const StudioWatermark = () => (
     rel="noopener noreferrer"
     style={{
       position: 'fixed',
-      bottom: '16px',
+      bottom: '108px',
       right: '16px',
       display: 'flex',
       alignItems: 'center',
@@ -85,7 +86,9 @@ createRoot(document.getElementById('root')!).render(
       <PrivyProvider appId={PRIVY_APP_ID} config={privyConfig}>
         <QueryClientProvider client={queryClient}>
           <WagmiProvider config={config}>
-            <App />
+            <MotionConfig reducedMotion="user">
+              <App />
+            </MotionConfig>
             <StudioWatermark />
             <Toaster position="top-center" />
           </WagmiProvider>

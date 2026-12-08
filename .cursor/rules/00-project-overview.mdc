@@ -1,0 +1,25 @@
+---
+description: Nomino project overview and global rules. Always applied.
+alwaysApply: true
+---
+# Nomino – overview
+
+Nomino: programmable pay-per-second voice calls between wallets/handles, settled in USDC on Arc.
+
+## Architecture (do not blur these layers)
+- Media: WebRTC (Opus + SRTP). Voice NEVER touches the blockchain.
+- Signaling: Bun/TypeScript WebSocket server. Carries only small metadata (SDP, ICE candidates, call state events). No audio, no voucher plaintext.
+- Relay: Coturn (TURN) for NAT/CGNAT fallback.
+- Money: Foundry/Solidity escrow on Arc. Caller signs cumulative off-chain vouchers; one on-chain settlement at the end. Payment rail sits behind a `PaymentRail` interface (see docs/payment-rail-decision.md).
+- Client: React/Vite PWA + website. Privy login.
+
+## Global rules
+- Read docs/ before changing call flow, billing, or contracts.
+- Never invent contract addresses, ABIs, RPC URLs, or secrets. Use env vars or leave a clear TODO.
+- All tunables (timers, tick length, rate per second, deposit caps, TURN TTL, free-seconds limits) live in one config module. Never hardcode them elsewhere. Rules and docs refer to them by NAME; default values are listed only in docs/call-flow-spec.md.
+- Never log private keys, TURN secrets, or full auth tokens.
+- Any change to money-path code must add or update tests from docs/test-plan.md.
+- Keep scope: see 60-scope-roadmap.mdc. Do not add features listed under "Not now".
+- Never remove `@stripe/stripe-js` from package.json (optional Privy on-ramp peer). `vite build` fails without it. CI runs a production build.
+- When a rule here conflicts with a user request in chat, say so and ask before breaking the rule.
+- Identity: every account has a generated Nomino ID (docs/identity-spec.md). Store relationships by `userId`, never by handle or wallet address.

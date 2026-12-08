@@ -20,6 +20,10 @@ app.example.com {
 
 	handle {
 		root * /srv/calls/web
+		@mobile path /mobile /mobile/*
+		rewrite @mobile /mobile.html
+		@workspace path /app /app/* /@* /id/*
+		rewrite @workspace /app.html
 		try_files {path} /index.html
 		file_server
 	}

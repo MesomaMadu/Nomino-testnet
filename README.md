@@ -1,71 +1,44 @@
-# calls
+# Nomino
 
-A pay-per-second voice calling app on Arc Testnet. Callers lock USDC in an escrow and pay the person they call only for the seconds they talk. Testnet only, no real funds.
+Nomino is a browser app for one-to-one voice calls between Nomino IDs or handles. The landing page at `/` opens Privy onboarding at `/app`. After sign-in, username selection and wallet setup, the dashboard is at `/app/dashboard`. Calls, Wallet and Account have dedicated routes at `/app/calls`, `/app/wallet` and `/app/account`.
 
-Built with [Arc Studio](https://studio.arc.io)
+## Run locally
 
-## Status
+Use the Bun version in `.bun-version` and Node 24. Install with `bun install --frozen-lockfile`. Run `bun run dev` for Vite or `bun run build` for both production entry points. Vite serves the landing page on port 5173 by default.
 
-Testnet build covering the full call path: Sign-in through Privy (Google, or an email code), unique usernames, a one-page setup where you create or import a wallet, a guided checklist for new callers and callees, callee onboarding, budget lock in escrow, ringing only after the lock is verified on chain, WebRTC audio, billing in prepaid blocks with signed vouchers, a live meter during the call, and settlement by a background worker. The escrow is deployed to Arc Testnet. Smart wallets are marked "coming later". Not built yet: a running TURN relay (a configuration file is included, untested) and hosted deployment. The app can be installed to the home screen from a production build.
+For signed-in use, create a local `.env`. Supply `VITE_PRIVY_APP_ID` and the server-only `PRIVY_APP_SECRET`. Enable email or Google login and embedded Ethereum wallets in Privy. Allow the browser origin there and include it in `APP_ORIGINS`. Localhost and 127.0.0.1 on port 5173 are included in development.
 
-## Layout
+The web server uses PostgreSQL and Redis. For the supplied Compose file, set `POSTGRES_PASSWORD` and `REDIS_PASSWORD`, then configure `DATABASE_URL` for the calls database on 127.0.0.1:5432 and `REDIS_URL` for 127.0.0.1:6379 using those passwords. Run `bun run services:up` followed by `bun run server`. Vite forwards same-origin `/api` requests and WebSocket upgrades to the Bun service on port 3001.
 
-- `src/`: web app (React). Stays at the repository root because the Arc Studio preview runs it from here.
-- `apps/server/src/`: HTTPS API and WebSocket server (`http`, `auth`, `signaling`; `metering`, `ledger`, `chain` as they are built).
-- `apps/worker/`: settlement worker (claims the highest voucher, then finalizes).
-- `packages/shared/src/`: voucher definitions and message schemas used by web and server.
-- `contracts/`: Solidity escrow contract and Foundry tests.
-- `infra/`: local Postgres and Redis (`compose.yaml`), the relay (TURN) and edge proxy configuration for hosting, and a database backup and restore script. The relay and proxy files have not been run yet.
-- `docs/`: how each threat in the specification is covered.
+## Call a contact
 
-## Tech stack
+Both people sign in and confirm their rate under Profile. The recipient saves the caller’s Nomino ID or handle in Contacts. Each keeps a browser tab open. The caller reviews the destination and grants microphone access. The recipient’s visible incoming screen acknowledges delivery and offers Accept or Decline. A free contact call enables audio once both peers establish WebRTC. Ending the call stops the microphone and records the outcome. Contacts and blocks bind to internal account IDs so a handle change preserves the relationship.
 
-- React, Vite, TypeScript, Tailwind CSS
-- wagmi, viem, Privy (Google sign-in and embedded wallets)
-- Node.js server (Fastify, ws), BullMQ worker, PostgreSQL, Redis, browser WebRTC for audio
-- Solidity 0.8.28 and Foundry for the escrow contract
-- Arc Testnet (chain ID 5042002), USDC
+The Gateway settlement spike is a prerequisite for enabling paid calls. The web server currently admits free contact calls to the active state. A paid invitation cannot activate audio, debit a wallet or report a settlement. Existing pre-v4 contracts, diagnostics and settlement worker remain in the checkout for historical sessions. The v4 web server excludes the legacy payment endpoints. Its normal startup requires no legacy worker or settler key.
 
-## Development
+## Optional services
 
-Prerequisites: [Bun](https://bun.sh), Node.js 24.22 or newer, [Foundry](https://getfoundry.sh) and Docker. [Arc Foundry](https://github.com/circlefin/arc-foundry/releases) (`arc-forge`) is optional; when installed the diagnostics also run the contract tests under Arc's execution rules.
+Configure `TURN_URLS` and server-only `TURN_SECRET` to offer authenticated relays during connection setup. The Coturn template also requires `TURN_REALM`, `TURN_SESSION_BPS` and `TURN_TOTAL_BPS`. Use measured bandwidth, provision TLS and verify the relay on its actual host. Without TURN, calls can connect on networks that allow direct WebRTC.
 
-```bash
-bun install
-bun run services:up   # PostgreSQL and Redis in Docker (reads passwords from .env)
-bun run dev           # web app on port 5173
-bun run server        # API and call socket on port 3001 (second terminal)
-bun run worker        # settlement worker (third terminal)
+To obtain relay settings, use a hosted service that supports Coturn REST shared-secret authentication, or run the supplied [Coturn configuration](infra/coturn/turnserver.conf) on a public relay host. A managed provider supplies its TURN URIs and an HMAC shared secret. For self-hosting, point a DNS name at the relay and generate a secret privately with `openssl rand -hex 32`. Use the same secret for Nomino's `TURN_SECRET` and the relay's `static-auth-secret`. Use the [render script](infra/coturn/render.sh) with an explicit output path to write the private configuration. The provider's API token, static username/password pair and temporary client password are different credential types.
+
+For a relay at the example hostname below with the template's listeners enabled, the Nomino settings would have this shape. Replace the hostname with your actual relay. Supply only transports its operator has enabled.
+
+```dotenv
+TURN_URLS=turn:turn.example.com:3478?transport=udp,turn:turn.example.com:3478?transport=tcp,turns:turn.example.com:5349?transport=tcp
+TURN_SECRET=
 ```
 
-Contracts:
+For self-hosting, allow the configured UDP/TCP listeners, TLS/TCP listener and UDP relay range (49160–49200 in the template). Install a matching TLS certificate and configure the advertised public IP if the host is behind NAT. A TLS listener on 443 can help on restricted networks when separately provisioned. Restart the relevant services after configuration. To confirm the relay, use two foreground accounts on different networks and check that a selected relay candidate carried bytes and audible speech in both directions. Account's pre-call check receives public STUN settings only. [Coturn manual](https://github.com/coturn/coturn/blob/master/man/man1/turnserver.1) · [WebRTC TURN guide](https://webrtc.org/getting-started/turn-server)
 
-```bash
-bun run contracts:build
-bun run contracts:test
-```
+For optional browser notifications, run `bunx --no-install web-push generate-vapid-keys` in a private terminal from this folder. Put the pair in `WEB_PUSH_PUBLIC_KEY` and `WEB_PUSH_PRIVATE_KEY`, and a monitored contact such as `mailto:you@your-domain` in `WEB_PUSH_SUBJECT`. Keep the same key pair across deployments. Use the HTTPS production build, then enable notifications in Account. On iOS, add Nomino to the Home Screen first.
 
-Diagnostics (each starts its own throwaway local chain, database and Redis index, and never touches Arc Testnet):
+## Checks
 
-```bash
-bun run diag          # end-to-end: sign-in, lock, ring, bill, settle, attacks, crash recovery
-bun run diag:static   # contract tests (standard Foundry and Arc Foundry), spec rule scan, schema, state machine, live stack, dependency audit
-bun run load          # load test: many concurrent calls paying every block (LOAD_CALLS=30 by default)
-```
+- `bun run test:web` tests the ID checksum, normalization, money display and state transitions.
+- `bun test scripts/web.integration.test.ts` runs API and signaling tests against embedded PostgreSQL with test-only sessions. Set `NOMINO_BROWSER_PATH` to a Chromium executable and `NOMINO_PLAYWRIGHT_MODULE` to an installed Playwright module to include the two-browser WebRTC test with synthetic microphones.
+- To check a real TURN route, configure `TURN_URLS` and `TURN_SECRET` privately, then run the same browser test with `NOMINO_TEST_RELAY_ONLY=1`. Both test browsers require relay candidates and report success only when their selected pairs are relayed, playback advances, and audio bytes increase in both directions. For a relay bound to loopback on the same computer, also set `NOMINO_TEST_LOOPBACK_TURN=1`. These switches apply only to the test browser.
+- `bun run typecheck:web` checks the web client, server and shared types.
+- `bun run build` produces the two HTML entry points and their assets in `dist/`. CI installs from the lockfile and runs the web checks. Keep `@stripe/stripe-js` installed for Privy’s optional on-ramp dependency.
 
-### Environment variables
-
-- `DATABASE_URL`, `REDIS_URL`: connections for the server and worker. `POSTGRES_PASSWORD` and `REDIS_PASSWORD` are used by `bun run services:up`.
-- `APP_ORIGINS`: comma-separated list of web origins allowed to sign in and open the call socket, for example `https://app.example.com`. Localhost is always allowed outside production.
-- `VITE_PRIVY_APP_ID`: the Privy app id (public). `PRIVY_APP_SECRET`: the Privy app secret, used only by the server; never give it a `VITE_` prefix. In the Privy dashboard turn on Google, turn off "Enforce wallet UIs", allow embedded Ethereum wallets, and add every site address (for example the preview address and `http://localhost:5173`) under allowed origins.
-- `SERVER_PORT`: port for the call server (default 3001).
-- `VITE_CALL_ESCROW_ADDRESS`: address of the deployed escrow contract. Calls stay switched off until it is set.
-- `SETTLER_ADDRESS`: public address of the platform settler wallet that callees register.
-- `SETTLER_PRIVATE_KEY`: key of that wallet, read only by the worker. Keep it separate from every other key and fund it with gas only.
-- `TICK_SECONDS`: billing block length in seconds (default 5).
-- `RING_TIMEOUT_MS`, `CONNECT_TIMEOUT_MS`, `PAYMENT_TIMEOUT_MS`, `LOCK_TIMEOUT_MS`, `HEARTBEAT_MS`, `HEARTBEAT_TIMEOUT_MS`, `MISSED_LIMIT`: optional timing overrides (defaults follow the specification).
-- `SESSION_IDLE_SECONDS`, `SESSION_ABSOLUTE_SECONDS`, `PG_POOL_MAX`, `METRICS_PORT`, `WORKER_METRICS_PORT`, `OPS_INTERVAL_MS`, `RECONCILE_INTERVAL_MS`, `ESCROW_DEPLOY_BLOCK`, `SETTLER_LOW_BALANCE_UNITS`, `SETTLE_BACKOFF_BASE_MS`, `SETTLE_BACKOFF_MAX_MS`, and the `RL_*` rate-limit settings: optional tuning, with defaults from the specification.
-- `TURN_URLS`, `TURN_SECRET`: optional relay server addresses and the shared secret used to hand out short-lived relay credentials. Without them only STUN is offered.
-- `VITE_STUN_URLS`: optional comma-separated STUN URLs for WebRTC (a public STUN server is used by default).
-- `CHAIN_RPC_URL`: optional RPC override for testing against a local node; the server refuses any chain other than Arc Testnet.
-- `RPC_PROXY_BASE_URL`, `RPC_PROXY_TOKEN`, `RPC_PROXY_CHAINS`: optional outside Arc Studio. Provisioned by Arc Studio to reach the chain from the server; a public RPC is used when absent.
+The active rules are in `.cursor/rules/`. See `docs/ui-flow.md`, `docs/call-flow-spec.md`, `docs/identity-spec.md`, `docs/test-plan.md` and `docs/payment-rail-decision.md` for the v4 specification. Earlier project-status reports describe the pre-v4 escrow implementation.

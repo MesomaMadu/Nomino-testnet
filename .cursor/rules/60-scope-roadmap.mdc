@@ -1,0 +1,34 @@
+---
+description: What to build now vs later vs not at all. Apply when planning or adding features.
+alwaysApply: true
+---
+# Scope and roadmap
+
+## Build now (in this order)
+0. One-day, time-boxed spike on Circle Gateway Nanopayments (docs/payment-rail-decision.md). It runs in parallel with step 1 and decides what step 2 is. Keep metering behind a `PaymentRail` interface either way.
+1. Call state machine with the ring window and calling/ringing presence states.
+2. Payment rail chosen by the spike: custom escrow + cumulative vouchers + reclaim challenge window + tests, OR Gateway per-tick settlement behind the same interface.
+3. Coturn hardening: HMAC credentials, quotas, relay metering.
+4. Incoming-call decision: in-app only for v1, native wrapper before "phone line" marketing.
+5. Creator/expert paid-call links on the website (solves cold-start supply first).
+
+## After the core (in this order)
+- Free for contacts, free first seconds, pay-to-leave voice note, receipts and earnings (70-features.mdc).
+- Onboarding flow, tab navigation with motion, and the user's own profile page (docs/ui-flow.md).
+- Conference calls (draft, docs/conference-spec.md, rule 80): host pays each attendee from one room budget, Gateway rail first, mesh up to a small limit. Start only after the spike result and a working 1:1 call.
+
+## Next
+- Fund calls from other chains with Circle's bridge tooling (CCTP / Bridge Kit) instead of a custom solver.
+- Multi-region Coturn with GeoDNS.
+- Batched settlements.
+- Native wrapper with VoIP push + CallKit / ConnectionService.
+- Handle resolution in the dialpad (ENS, Base names, Farcaster).
+- Stake-to-Ring, corrected: bond is refundable if unanswered or declined; on answer it converts into a minimum connection fee (first 30-60s). No spam "slashing" (spam cannot be verified on-chain).
+- Token-gated VIP lines.
+
+## Not now
+- Aave/yield on escrow: balances are small and short-lived, adds contract and liquidity risk.
+- FHE / Zama / Octra confidential billing: revisit only for a later privacy mode.
+- Cross-chain funding solvers: later, after core flow is stable.
+- SIP trunking to phone numbers: conflicts with no-KYC model.
+- A second payment rail built in parallel with the first. Build one, keep the interface.

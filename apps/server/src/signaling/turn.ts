@@ -21,7 +21,7 @@ export interface TurnCredentials {
 }
 
 export function turnCredentialsFor(userId: string, now = Date.now()): TurnCredentials {
-  const servers: IceServer[] = [{ urls: [...config.stunUrls] }]
+  const servers: IceServer[] = config.stunUrls.length ? [{ urls: [...config.stunUrls] }] : []
   if (config.turnUrls.length === 0 || !config.turnSecret) {
     return { iceServers: servers, turn: false, ttlSeconds: 0 }
   }

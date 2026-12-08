@@ -1,0 +1,36 @@
+---
+description: Bun signaling server, WebRTC setup, and Coturn (TURN) hardening.
+globs: **/*signal*,**/*signal*/**,**/*webrtc*,**/*webrtc*/**,**/turn/**,**/coturn/**,**/*turnserver*,**/server/**,**/backend/**
+alwaysApply: false
+---
+# Signaling, WebRTC, Coturn
+
+## Signaling (Bun/TS WebSocket)
+- Messages: call:invite, call:delivered, call:answer, call:decline, call:cancel, call:timeout, call:busy, call:active, call:end, call:answered_elsewhere, plus sdp/ice relay.
+- `call:end` from a client is a REPORT with a reason (e.g. missed_vouchers, network). The server validates it against the current state before applying it (see 10-call-lifecycle.mdc rule 1).
+- Authenticate every socket (Privy token). Validate and rate-limit every message type.
+- Server never sees voucher plaintext (live calls use the data channel; voice notes are encrypted client-side) and never touches audio.
+- Server confirms the `EscrowOpened` event from the chain, matched by callId, caller and callee, before sending `call:active`.
+- A blocked caller's invite is handled as an unreachable callee: no push, no delivery, normal ring timeline, `no_answer` (see 10-call-lifecycle.mdc rule 12).
+
+## TURN credentials
+- Coturn runs with `use-auth-secret`. NEVER put static TURN usernames/passwords in frontend bundles.
+- Bun issues short-lived HMAC credentials per authenticated call session:
+  username = `<expiryUnix>:<userId>`, credential = base64(HMAC-SHA1(sharedSecret, username)).
+- TTL: as short as the call needs, max 1 hour. Issue only for a call the user is part of.
+- TURN shared secret lives in env/secret manager only.
+
+## Coturn hardening (option names checked against public Coturn docs and widely used configs; still run `turnserver --help` on your version)
+- Auth: `use-auth-secret`, `static-auth-secret=<env>`, `realm=<your domain>`, `fingerprint`, `stale-nonce`.
+- Limits: `user-quota`, `total-quota`, `bps-capacity`, `max-bps` (bytes/sec per session). Size them from measured call bitrate, not guesses.
+- Block internal reach: `no-multicast-peers`, `no-loopback-peers`, and `denied-peer-ip` for all private/special ranges (10/8, 172.16/12, 192.168/16, 127/8, 169.254/16, 100.64/10, 0/8, 198.18/15, fc00::/7, fe80::/10, ::1). Add `allowed-peer-ip` only for the relay's own IP if you need TURN-to-TURN.
+- `no-tcp-relay` disables relayed TCP (RFC 6062) only. Clients may still reach TURN over UDP, TCP, or TLS. Keep TLS (5349) and 443 available for restrictive mobile networks.
+- `no-cli`. Never expose the admin/CLI port.
+
+## Capacity and cost
+- TURN bandwidth is a main cost center. Meter relayed bytes per user/session and log the relay-vs-direct ratio. Do not assume a fixed fallback percentage; measure it.
+- Voice at Opus rates is roughly 16-32 kbps per direction.
+- Later: multiple Coturn regions with GeoDNS so callers use the nearest relay. Place relays near major cable landing regions.
+
+## Latency
+- Do not promise latency numbers in product copy. Measure with real calls and log RTT/jitter per call.

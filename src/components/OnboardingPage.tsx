@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
 import { useCreateWallet, useImportWallet, useWallets } from '@privy-io/react-auth'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Check, KeyRound, PhoneCall, Sparkles, UserRound, WalletCards } from 'lucide-react'
 import type { useAuth } from '@/hooks/useAuth'
 import { api, apiMessage } from '@/lib/api'
+import { Slides } from '@/ui/motion'
+import { UsernameView, VerifyView, WalletSetupView, WelcomeView, type WalletChoice } from '@/ui/auth-screens'
 
 type Auth = ReturnType<typeof useAuth>
 
@@ -23,10 +24,8 @@ function PrivyStuckHint({ loading }: { loading: boolean }) {
   }, [loading])
   if (!loading || !late) return null
   return (
-    <div className="mt-3 rounded-2xl bg-[var(--surface-muted)] p-3 text-xs text-[var(--muted)]">
-      <p className="text-pretty">
-        Sign-in is taking longer than it should. In the Privy dashboard, add these under allowed origins, save, then reload this page:
-      </p>
+    <div className="mt-3 rounded-2xl bg-chip p-3 text-xs text-mute">
+      <p className="text-pretty">Sign-in is taking longer than it should. In the Privy dashboard, add these under allowed origins, save, then reload this page:</p>
       <ul className="mono mt-2 break-all select-all">
         {pageOrigins().map((o) => (
           <li key={o}>{o}</li>
@@ -36,74 +35,67 @@ function PrivyStuckHint({ loading }: { loading: boolean }) {
   )
 }
 
-function StepHeader({ n, title, done, active }: { n: number; title: string; done: boolean; active: boolean }) {
-  return (
-    <div className="flex items-center gap-3">
-      <span
-        className={`flex h-7 w-7 items-center justify-center rounded-full text-xs font-semibold ${
-          done ? 'bg-[var(--accent)] text-white' : active ? 'border border-[var(--accent)] text-[var(--accent)]' : 'border text-[var(--subtle)]'
-        }`}
-      >
-        {done ? <Check size={14} /> : n}
-      </span>
-      <h2 className={`display text-lg font-semibold ${active || done ? '' : 'text-[var(--subtle)]'}`}>{title}</h2>
-    </div>
-  )
-}
+const RESEND_SECONDS = 45
+const STAGE_ORDER = { welcome: 0, verify: 1, username: 2, wallet: 3 } as const
 
-/** Steps 1 to 3 of the setup: sign in (Google or email), choose a username, create or import a wallet. */
+/** The three setup steps as full screens: sign in (Google or email code), choose a username, set up a wallet. They slide forward and back. */
 export function OnboardingPage({ auth }: { auth: Auth }) {
-  const signedIn = auth.signedIn
-  const haveName = signedIn && auth.needs !== 'username'
-  const haveWallet = haveName && auth.needs !== 'wallet'
+  const [email, setEmail] = useState<string | null>(null)
+  const [resendIn, setResendIn] = useState(0)
+  const waiting = auth.status === 'loading' || auth.status === 'signing'
+
+  useEffect(() => {
+    if (resendIn <= 0) return
+    const t = setTimeout(() => setResendIn((n) => n - 1), 1000)
+    return () => clearTimeout(t)
+  }, [resendIn])
+
+  async function send(address: string) {
+    if (await auth.sendEmailCode(address)) {
+      setEmail(address)
+      setResendIn(RESEND_SECONDS)
+    }
+  }
+
+  const stage = !auth.signedIn ? (email ? 'verify' : 'welcome') : auth.needs === 'username' ? 'username' : 'wallet'
 
   return (
-    <section className="card p-6">
-      <div className="flex items-center gap-3">
-        <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[var(--accent)] text-white">
-          <PhoneCall size={18} />
-        </div>
-        <div>
-          <h1 className="display text-2xl font-bold text-balance">Welcome to calls</h1>
-          <p className="text-sm text-[var(--muted)]">Set up in three steps. It takes about a minute.</p>
-        </div>
-      </div>
-
-      <div className="mt-6 flex flex-col gap-6">
-        <div>
-          <StepHeader n={1} title="Sign in" done={signedIn} active={!signedIn} />
-          {!signedIn && (
+    <Slides id={stage} order={STAGE_ORDER[stage]}>
+      {stage === 'verify' && email && (
+        <VerifyView
+          email={email}
+          busy={auth.emailBusy || waiting}
+          error={auth.error}
+          resendIn={resendIn}
+          onVerify={(code) => void auth.verifyEmailCode(code)}
+          onResend={() => void send(email)}
+          onBack={() => {
+            auth.clearError()
+            setEmail(null)
+          }}
+        />
+      )}
+      {stage === 'welcome' && (
+        <WelcomeView
+          busy={auth.emailBusy || waiting}
+          error={auth.error}
+          onGoogle={auth.signInWithGoogle}
+          onEmail={(address) => void send(address)}
+          hint={
             <>
-              <p className="mt-2 text-sm text-[var(--muted)] text-pretty">
-                No wallet app needed. Sign in with Google, or with an email code. Google only works when the app is opened in its own browser tab, not inside the Studio preview.
-              </p>
-              <button className="btn-primary mt-3" disabled={auth.status === 'loading' || auth.status === 'signing'} onClick={auth.signIn}>
-                {auth.status === 'signing' ? 'Signing in...' : auth.status === 'loading' ? 'Loading...' : 'Sign in'}
-              </button>
-              {auth.error && <p className="mt-2 text-sm text-[var(--danger)]">{auth.error}</p>}
+              <p className="mt-3 text-center text-xs text-mute">Google only works when the app is open in its own browser tab, not in a preview frame.</p>
               <PrivyStuckHint loading={auth.status === 'loading'} />
             </>
-          )}
-          {signedIn && auth.accountLabel && <p className="mt-1 text-sm text-[var(--muted)]">Signed in as {auth.accountLabel}.</p>}
-        </div>
-
-        <div>
-          <StepHeader n={2} title="Choose your username" done={haveName} active={signedIn && !haveName} />
-          {signedIn && !haveName && <UsernameStep />}
-          {haveName && <p className="mt-1 text-sm text-[var(--muted)]">You are @{auth.user?.handle}. Usernames cannot be changed later.</p>}
-        </div>
-
-        <div>
-          <StepHeader n={3} title="Set up your wallet" done={haveWallet} active={haveName && !haveWallet} />
-          {haveName && !haveWallet && <WalletStep />}
-          {haveWallet && <p className="mt-1 text-sm text-[var(--muted)]">Your wallet is ready. You hold its key.</p>}
-        </div>
-      </div>
-    </section>
+          }
+        />
+      )}
+      {stage === 'username' && <UsernameStep auth={auth} />}
+      {stage === 'wallet' && <WalletStep auth={auth} />}
+    </Slides>
   )
 }
 
-function UsernameStep() {
+function UsernameStep({ auth }: { auth: Auth }) {
   const qc = useQueryClient()
   const [name, setName] = useState('')
   const [debounced, setDebounced] = useState('')
@@ -141,6 +133,7 @@ function UsernameStep() {
     'reserved-username': 'That username is reserved. Please pick another.',
     'invalid-username': 'That username is not allowed.',
   }
+  const available = Boolean(check.data?.available) && shapeOk && debounced === name
   const verdict = !name
     ? null
     : !shapeOk
@@ -154,40 +147,29 @@ function UsernameStep() {
             : null
 
   return (
-    <div className="mt-2">
-      <div className="flex items-center gap-2">
-        <UserRound size={16} className="text-[var(--subtle)]" />
-        <input
-          className="field"
-          placeholder="username"
-          value={name}
-          maxLength={20}
-          autoCapitalize="none"
-          autoCorrect="off"
-          spellCheck={false}
-          onChange={(e) => setName(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ''))}
-          aria-label="Username"
-        />
-      </div>
-      {verdict && <p className={`mt-1 text-xs ${check.data?.available && shapeOk ? 'text-[var(--accent)]' : 'text-[var(--muted)]'}`}>{verdict}</p>}
-      <p className="mt-1 text-xs text-[var(--subtle)]">This is how people find and call you. It is yours alone and cannot be changed.</p>
-      <button className="btn-primary mt-3" disabled={busy || !shapeOk || !check.data?.available || debounced !== name} onClick={() => void claim()}>
-        {busy ? 'Saving...' : 'Choose this username'}
-      </button>
-      {error && <p className="mt-2 text-sm text-[var(--danger)]">{error}</p>}
-    </div>
+    <UsernameView
+      name={name}
+      onName={setName}
+      verdict={verdict}
+      verdictGood={available}
+      busy={busy}
+      error={error}
+      canSubmit={available}
+      onSubmit={() => void claim()}
+      onSignOut={() => void auth.signOut()}
+    />
   )
 }
 
-function WalletStep() {
+function WalletStep({ auth }: { auth: Auth }) {
   const qc = useQueryClient()
   const { wallets } = useWallets()
   const { createWallet } = useCreateWallet()
   const { importWallet } = useImportWallet()
-  const [busy, setBusy] = useState<'create' | 'import' | 'link' | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  const [importing, setImporting] = useState(false)
+  const [choice, setChoice] = useState<WalletChoice>('create')
   const [key, setKey] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
 
   // A wallet that already exists in the account (for example from an interrupted attempt) can be used as is.
   const existing = wallets.find((w) => w.walletClientType === 'privy')
@@ -197,8 +179,8 @@ function WalletStep() {
     await qc.invalidateQueries({ queryKey: ['me'] })
   }
 
-  async function run(kind: 'create' | 'import' | 'link', fn: () => Promise<string>) {
-    setBusy(kind)
+  async function run(fn: () => Promise<string>) {
+    setBusy(true)
     setError(null)
     try {
       await link(await fn())
@@ -207,92 +189,29 @@ function WalletStep() {
       const m = err instanceof Error ? err.message : ''
       setError(m && !/^[a-z-]+$/.test(m) ? 'That did not work. Please try again.' : apiMessage(err))
     } finally {
-      setBusy(null)
+      setBusy(false)
     }
   }
 
+  const keyOk = /^(0x)?[0-9a-fA-F]{64}$/.test(key)
   return (
-    <div className="mt-2 flex flex-col gap-3">
-      <p className="text-sm text-[var(--muted)] text-pretty">
-        Your wallet holds your USDC and signs your payments. You keep the key, and you can export it any time.
-      </p>
-
-      {existing && (
-        <button className="btn-primary" disabled={busy !== null} onClick={() => void run('link', () => Promise.resolve(existing.address))}>
-          {busy === 'link' ? 'Linking...' : 'Use my existing wallet'}
-        </button>
-      )}
-
-      <div className="rounded-2xl border p-4">
-        <div className="flex items-center gap-2 font-semibold">
-          <Sparkles size={16} /> Create a new wallet
-        </div>
-        <p className="mt-1 text-sm text-[var(--muted)]">A new wallet on Arc Testnet, made for you in a moment.</p>
-        <button
-          className="btn-primary mt-3"
-          disabled={busy !== null}
-          onClick={() =>
-            void run('create', async () => {
-              const wallet = await createWallet()
-              return wallet.address
-            })
-          }
-        >
-          {busy === 'create' ? 'Creating...' : 'Create wallet'}
-        </button>
-      </div>
-
-      <div className="rounded-2xl border p-4">
-        <div className="flex items-center gap-2 font-semibold">
-          <KeyRound size={16} /> Import an existing wallet
-        </div>
-        {!importing ? (
-          <>
-            <p className="mt-1 text-sm text-[var(--muted)]">Bring a wallet you already own by pasting its private key.</p>
-            <button className="mt-3 rounded-full border px-4 py-2 text-sm" disabled={busy !== null} onClick={() => setImporting(true)}>
-              I have a private key
-            </button>
-          </>
-        ) : (
-          <>
-            <p className="mt-1 text-xs text-[var(--danger)] text-pretty">
-              Never share a private key you use for large amounts. The key is passed straight to Privy from this page, is never sent to our
-              server, and is cleared when you finish. A fresh wallet is safer.
-            </p>
-            <input
-              className="field mono mt-2 text-sm"
-              type="password"
-              autoComplete="off"
-              spellCheck={false}
-              placeholder="0x... private key"
-              value={key}
-              onChange={(e) => setKey(e.target.value.trim())}
-              aria-label="Private key"
-            />
-            <button
-              className="btn-primary mt-3"
-              disabled={busy !== null || !/^(0x)?[0-9a-fA-F]{64}$/.test(key)}
-              onClick={() =>
-                void run('import', async () => {
-                  const wallet = await importWallet({ privateKey: key })
-                  return wallet.address
-                })
-              }
-            >
-              {busy === 'import' ? 'Importing...' : 'Import wallet'}
-            </button>
-          </>
-        )}
-      </div>
-
-      <div className="rounded-2xl border border-dashed p-4 opacity-70">
-        <div className="flex items-center gap-2 font-semibold">
-          <WalletCards size={16} /> Smart wallet <span className="rounded-full border px-2 text-xs font-normal">coming later</span>
-        </div>
-        <p className="mt-1 text-sm text-[var(--muted)]">Gasless and batched transactions. Not available yet.</p>
-      </div>
-
-      {error && <p className="text-sm text-[var(--danger)]">{error}</p>}
-    </div>
+    <WalletSetupView
+      choice={choice}
+      onChoice={setChoice}
+      privateKey={key}
+      onPrivateKey={setKey}
+      busy={busy}
+      error={error}
+      existing={Boolean(existing)}
+      canContinue={choice === 'create' || keyOk}
+      onUseExisting={() => existing && void run(() => Promise.resolve(existing.address))}
+      onContinue={() =>
+        void run(async () => {
+          if (choice === 'create') return (await createWallet()).address
+          return (await importWallet({ privateKey: key })).address
+        })
+      }
+      onBack={() => void auth.signOut()}
+    />
   )
 }

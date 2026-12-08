@@ -1,0 +1,27 @@
+---
+description: Conference calls (host pays each attendee, one room budget, Gateway rail first). Apply when building or changing rooms, legs, or room budgets.
+globs: **/*conference*,**/*conference*/**,**/*room*,**/*room*/**,**/*leg*,**/*budget*
+alwaysApply: false
+---
+# Conference calls (DRAFT v4)
+
+Spec: docs/conference-spec.md. Rail: Circle Gateway first; see docs/payment-rail-decision.md. Do not start until the Nanopayments spike result is recorded and the 1:1 flow works end to end.
+
+## Rules
+1. A room is ONE media room plus ONE room budget. Each attendee is a "leg" that reuses the 1:1 call state machine, ring timer, transition table and sources. Do not build a second state machine.
+2. Joining and leaving are signaling events. NO chain transaction per attendee, and no escrow per attendee.
+3. Billing is a star (host -> each attendee at that attendee's own rate). Media is a mesh up to CONFERENCE_MAX_PARTICIPANTS. Attendee-to-attendee audio is unbilled. An attendee's audio is enabled only while their leg is active.
+4. Talk to the rail only through the `PaymentRail` interface (fundRoom, payTick, stopPaying, settleOrRefund). No Gateway calls or contract calls inside room code. The Gateway implementation is the default; the escrow version is a fallback sketch and is NOT built.
+5. Gateway version: the host signs one authorization per active attendee per tick and sends it over that attendee's data channel. The attendee client is the seller and calls settle (not verify-only). The host never calls settle. The server never sees authorization contents.
+6. Budget: a leg may start only if the remaining budget covers JOIN_MIN_COVER_SECONDS across ALL active legs. The host client stops signing and ends affected legs `failed_funds` when the next tick cannot be covered. ROOM_PER_ATTENDEE_CAP bounds any single leg. All tunables are config names; defaults only in docs/call-flow-spec.md.
+7. Blocked host: the invitee path is the unreachable-callee path (Calling, then No answer, normal timing). Never reveal a block.
+8. One active call per user. An attendee in a room or call gets `busy` for other invites.
+9. The host is the payer, not the media server. Host leaves or drops past the grace window, or the budget runs out: stop billing and move the room to `unpaid`. People still in the room keep talking free over the same peer-to-peer links, with a clear banner. The room ends when fewer than 2 people remain, on host End for everyone, or at ROOM_UNPAID_CONTINUE_MS (it costs relay bandwidth with no revenue). Settled ticks stay paid. No new payer takes over in v4.
+10. Attendee leaves: end only that leg. Room ends no_attendees when the last attendee is gone.
+11. Receipts: one per leg plus a room summary for the host. Built from settlement records only.
+12. Invite shows host, other invited handles and the attendee's rate. Attendees accept explicitly. Handles in a room are visible to all participants and the invite says so.
+13. No SFU in this draft: it breaks peer-to-peer end-to-end media privacy. Do not add one without a new spec.
+14. Never log authorization payloads or signing keys.
+15. Default rate: if a profile has no rate, DEFAULT_RATE_PER_SECOND applies to 1:1 calls and conference legs. Never apply it silently: onboarding confirms it and UI labels it "Default rate". The user's own rate always overrides it, and the rate is frozen when a call or leg starts. MIN_RATE_PER_SECOND / MAX_RATE_PER_SECOND bound entry.
+16. App first, simplified. The mobile app is a subset of the web/desktop UI on the SAME protocol and server logic. Do not fork the protocol or add app-only states. See "Platform scope" in docs/conference-spec.md for what is in and out of the app.
+17. Duration cap: a room lives at most CONFERENCE_MAX_DURATION_MS from room start, unpaid time included. Warn at CONFERENCE_END_WARNING_MS, end with `max_duration` at the cap. Time chips and "+15 min" never exceed it.

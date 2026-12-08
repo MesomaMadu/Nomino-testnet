@@ -1,0 +1,39 @@
+---
+description: Call state machine, ring timer, and presence (calling vs ringing). Apply to signaling server and client call code.
+globs: **/*call*,**/*call*/**,**/*signal*,**/*signal*/**,**/*presence*,**/server/**,**/backend/**
+alwaysApply: false
+---
+# Call lifecycle, ring timer, presence
+
+Full spec: docs/call-flow-spec.md. Follow it exactly. Config names below are defined in the config module; default values are listed only in the spec table.
+
+## States
+`calling` -> `ringing` -> `connecting` -> `active` -> `ended(reason)`
+
+- calling: invite created, callee device has NOT confirmed receipt. Push notification sent to wake callee.
+- ringing: callee client sent a `call:delivered` ack. Only then show "Ringing".
+- connecting: callee answered. Escrow is being opened/confirmed and verified by the callee client. Audio tracks stay disabled.
+- active: escrow confirmed on-chain AND verified by the callee client, audio enabled, vouchers ticking.
+- ended reasons: completed, declined, cancelled, no_answer, busy, failed_funds, failed_lock, missed_vouchers, network.
+
+## Rules
+1. The SERVER owns the state machine and the ring timer. Clients render state. Clients may only REPORT events that only they can observe (voucher/ack liveness runs on the data channel, which the server cannot see): `call:end {callId, reason}`. The server accepts a reported reason only if it is valid for the current state (see the source column in the transition table), then applies the transition itself. Anything else is rejected and logged.
+2. Ring window: single server-side timer, RING_TIMEOUT_MS, started at call creation. Same for calling and ringing.
+3. "Ringing" means delivered, not connected. A socket being open is not proof the ring UI showed. Wait DELIVERY_ACK_MS for `call:delivered`; if no ack, treat the callee as inactive: show "Calling", send push.
+4. Presence = authenticated socket with a heartbeat within PRESENCE_TTL_MS. Heartbeat every HEARTBEAT_MS.
+5. NO billing, NO escrow lock, NO chain transaction during calling/ringing. Before dialing do a read-only balance check only.
+6. Escrow is opened only after the callee answers. If lock is not confirmed within LOCK_TIMEOUT_MS end with failed_lock and charge nothing.
+7. Do not enable audio tracks until state is `active`.
+8. Transitions are idempotent and ordered. Reject answer after timeout/cancel. If cancel and answer race, the first event the server processes wins.
+9. One active call per user. A second invite gets `busy`.
+10. Multi-device: when one device answers, send `call:answered_elsewhere` to the others and stop their ring.
+11. Never expose a user's online status to anyone who is not placing a call to them. Rate-limit dial attempts per caller (presence scraping).
+12. Blocked callers: a caller blocked by the callee must get exactly the experience of an unreachable callee: "Calling" for the normal ring window, then `no_answer` at RING_TIMEOUT_MS. No instant result, no distinct "unavailable" state or copy, no push, no ring on the callee, no timing difference. Never reveal a block.
+13. Use call IDs (UUID) on every message. Handle duplicate and out-of-order messages.
+14. Callee acks every voucher over the data channel. If the caller sees no ack for ACK_GRACE_MS, the caller stops signing and reports `call:end(network)`. The caller never keeps paying for a dead path, and the callee is covered because vouchers are cumulative.
+15. Do not use RTP byte counts alone for liveness. Opus DTX sends few packets during silence. Use ICE/DTLS state plus the voucher/ack heartbeat.
+16. Show running cost and a one-tap End button at all times. Optional: if audio levels (getStats) show no speech from either side for IDLE_PROMPT_MS, prompt the caller "Still there?" and end after another IDLE_END_MS without a reply.
+17. Free calls (see 70-features.mdc) skip escrow and vouchers entirely but use the same state machine and timers.
+18. Binding chain to call: the server matches the `EscrowOpened` event to the call by `callId` (plus caller and callee). The callee client independently verifies the escrow on-chain before audio (see 20-escrow-vouchers.mdc). Do not trust the caller's message for escrow fields.
+19. Conferences (docs/conference-spec.md): every attendee leg runs this same state machine with its own callId. Do not fork it for rooms.
+20. `call:invite.to` is a Nomino ID (or a handle the server resolves). Unknown IDs get the same unreachable-callee experience as blocked and offline callees (rule 12). No existence oracle.

@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Check, Circle, ExternalLink } from 'lucide-react'
 import { useMe } from '@/lib/api'
 import { useFlag } from '@/lib/flags'
-import { useUsdcBalance } from '@/components/WalletCard'
+import { useUsdcBalance } from '@/lib/balance'
 
 interface Props {
   /** The wallet is created and linked to the account. */
@@ -82,7 +82,7 @@ export function OnboardingCard({ connected, onArcTestnet, signedIn }: Props) {
           (choose Arc Testnet). Gas is USDC too.
         </Step>
         <Step done={caller[4]}>Run the microphone and relay check below.</Step>
-        <Step done={caller[5]}>Read the billing note and tick the box in the call card.</Step>
+        <Step done={caller[5]}>Read the billing note and tick the box on the new-call screen.</Step>
       </ul>
 
       <p className="mt-4 text-xs font-semibold uppercase tracking-[0.08em] text-[var(--subtle)]">To take calls</p>

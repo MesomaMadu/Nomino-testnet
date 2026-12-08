@@ -1,0 +1,12 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "incremental": false },
+  "include": [
+    "src/vite-env.d.ts",
+    "src/web",
+    "src/mobile",
+    "apps/server/src/web",
+    "packages/shared",
+    "scripts/web*.test.ts"
+  ]
+}

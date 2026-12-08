@@ -1,0 +1,24 @@
+---
+description: Arc network specifics for contracts and clients (USDC decimals, gas, chain IDs). Apply to Solidity, chain config, and any amount math.
+globs: **/*.sol,**/contracts/**,**/foundry.toml,**/*chain*,**/*chain*/**,**/*wallet*,**/*wallet*/**,**/*usdc*
+alwaysApply: false
+---
+# Arc specifics
+
+Verified in Arc docs and Circle developer docs (checked 2026-11-23) unless marked "reported".
+
+- Arc is an EVM Layer 1 with USDC as the native gas token, ~0.5s blocks and deterministic sub-second finality.
+- Chain IDs: mainnet 5042, testnet 5042002. Keep them in config, never inline.
+- USDC has TWO views of the same balance:
+  - Native interface: 18 decimals (gas, native sends, eth_getBalance).
+  - ERC-20 interface at `0x3600000000000000000000000000000000000000`: 6 decimals.
+  Contracts and amount math use ONLY the ERC-20 interface and 6 decimals. Never mix 18-decimal native values into voucher, deposit, or rate math. In the UI show one USDC balance, not two rows.
+- Store rates as integer base units (6 decimals) per second. Use bigint in TS. No floats anywhere in money code. 1 base unit/second = $0.00006/min, so granularity is not a product constraint. DEFAULT_RATE_PER_SECOND is exactly this minimum. Creators may enter a per-minute price; convert to the nearest integer units/second and show the EFFECTIVE per-minute rate (e.g. $0.10/min -> 1667 units/s -> about $0.10002/min).
+- Reported (user issue reports on the Arc node repo, verify on mainnet): `eth_estimateGas` returned bad values for USDC write transactions on testnet, so pass an explicit `gasLimit` on all contract writes and tune it from measured usage. Reported: the Arc testnet USDC contract supports EIP-2612 `permit`; confirm on mainnet before relying on it for gasless approvals.
+- Settlement costs gas in USDC, so a callee with zero balance cannot settle on their own. What Circle docs say (re-check before launch):
+  - Gateway and Circle Paymaster both list Arc testnet as supported.
+  - Gas Station (Circle-paid sponsorship) requires Circle Wallets smart-contract accounts. It does NOT cover Privy embedded EOA wallets. Arc testnet sponsorship has a daily cap (50 USDC when checked).
+  - Circle Paymaster makes the USER pay gas in USDC. It does not help a zero-balance callee.
+  - Therefore the plan is a relayer path (`settleFor` in docs/escrow-voucher-spec.md) or Gateway (no custom settlement). Decide after the spike. Keep submission behind a `SettlementSubmitter` interface.
+- Do not hardcode RPC URLs or explorer URLs. Read them from config.
+- After sending a transaction, confirm via the receipt and the contract event, and read from an RPC that is not behind the other node's lag. Finality is fast, but an RPC can report late.

@@ -9,6 +9,7 @@ import {
 } from '../../../../packages/shared/src/voucher.ts'
 import { config, ARC_TESTNET_CHAIN_ID } from '../config.ts'
 import { log } from '../log.ts'
+import { ensureIdentity } from '../web/identity.ts'
 import { createSession, destroySession, getSession, issueWsTicket, setSessionAddress, type Session } from '../auth/index.ts'
 import { getPrivyWallets, privyConfigured, verifyPrivyToken } from '../auth/privy.ts'
 import { calleeReady, escrowAddress } from '../chain/escrow.ts'
@@ -28,7 +29,6 @@ import {
 import { busyCallee, callOf, peers } from '../signaling/rooms.ts'
 import { closeSocketFor } from '../signaling/index.ts'
 import { AlreadyInCall, cancelUnregistered, registerLive, submitLock } from '../signaling/calls.ts'
-import { turnCredentialsFor } from '../signaling/turn.ts'
 import { createCallBody, lockBody, privyBody, profileBody, usernameBody, walletBody } from './schemas.ts'
 
 /**
@@ -229,6 +229,7 @@ export async function buildApp(): Promise<FastifyInstance> {
     const verified = await verifyPrivyToken(accessToken)
     if (!verified) return err(reply, 401, 'invalid-token')
     const user = await upsertPrivyUser(verified.did)
+    await ensureIdentity(user.id)
     let address = user.address
     if (!address) {
       // A wallet that was created before the last visit finished linking: pick it up when it is unambiguous.
@@ -348,7 +349,8 @@ export async function buildApp(): Promise<FastifyInstance> {
     if (!wallets.embedded.includes(address.toLowerCase())) return err(reply, 403, 'wallet-not-yours')
     const result = await attachWallet(me.id, address)
     if ('error' in result) return err(reply, 409, result.error)
-    await setSessionAddress(sid(req), result.user.address as `0x${string}`)
+    if (!(await setSessionAddress(sid(req), result.user.address as `0x${string}`)))
+      return err(reply, 401, 'unauthorized')
     return { user: result.user }
   })
 
@@ -373,7 +375,13 @@ export async function buildApp(): Promise<FastifyInstance> {
     },
   )
 
-  app.get('/turn-credentials', { preHandler: authed }, (req) => turnCredentialsFor(req.session!.userId))
+  // The pre-call microphone/network check can gather public STUN candidates only.
+  // Production TURN credentials are issued after the selected call participants connect to signaling.
+  app.get('/turn-credentials', { preHandler: authed }, () => ({
+    iceServers: config.stunUrls.filter(url => /^stuns?:/i.test(url)).map(url => ({ urls: [url] })),
+    turn: false,
+    ttlSeconds: 0,
+  }))
 
   // ---- calls ----
   app.post('/calls', { schema: { body: createCallBody }, preHandler: walletRequired }, async (req, reply) => {

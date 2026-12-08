@@ -1,0 +1,19 @@
+---
+description: Nomino ID (generated dialable identity), handles, and how users are addressed. Apply to auth, profile, dial, contacts, and invite code.
+globs: **/*identity*,**/*nomino-id*,**/*nominoid*,**/*handle*,**/*profile*,**/*dial*,**/*contact*,**/*auth*
+alwaysApply: false
+---
+# Nomino ID and identity
+
+Spec: docs/identity-spec.md (draft).
+
+1. Every account gets a generated Nomino ID on first verified sign-in. 11 random Crockford-base32 characters + 1 check character, shown as XXXX-XXXX-XXXX. Length comes from config (NOMINO_ID_RANDOM_CHARS).
+2. Three identifiers, never mixed up: `userId` (internal UUID, never shown, used for all stored relationships), Nomino ID (public, dialable, immutable in v1), handle (optional alias that resolves to the ID).
+3. Dialing uses the Nomino ID or a handle. The server resolves it. The client never needs the callee's wallet address to dial.
+4. Normalise input (case, hyphens, spaces, O -> 0, I and L -> 1) and validate the check character on the CLIENT before any network call. A typo must fail locally.
+5. Generate from a CSPRNG. Never sequential. Never derived from the wallet address, email or Privy ID. Never reuse a deleted account's ID.
+6. The ID is public, not secret, and not authentication. Never use it as a credential.
+7. No endpoint reveals whether an ID exists. Nonexistent, blocked and offline callees all get the same unreachable-callee experience (Calling, then No answer, normal timing). See 10-call-lifecycle.mdc rule 12.
+8. Never describe IDs as anonymous. Settlement exposes wallet addresses on-chain (50-security-privacy.mdc).
+9. Contacts, blocks, reports, receipts and rooms reference `userId`. A handle change must never break them.
+10. Display names are free text: validate length and always escape.

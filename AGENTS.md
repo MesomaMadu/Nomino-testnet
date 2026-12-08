@@ -1,3 +1,28 @@
+# Nomino – agent instructions
+Pay-per-second voice calls between wallets/handles on Arc, settled in USDC.
+Voice goes over WebRTC. The chain is only the cash register.
+
+Before touching call flow, billing, or contracts, read:
+- docs/call-flow-spec.md
+- docs/escrow-voucher-spec.md
+- docs/ui-flow.md
+- docs/test-plan.md
+- docs/features-spec.md
+- docs/payment-rail-decision.md
+- docs/market-notes.md
+- docs/conference-spec.md (draft)
+- docs/identity-spec.md (draft)
+
+Rules live in .cursor/rules/. Money-path code (contracts, voucher signing/verification, escrow open/settle) is never merged without the tests listed in docs/test-plan.md.
+
+Build note: never remove `@stripe/stripe-js` from package.json. Production builds (`vite build`) fail without it.
+
+What changed: docs/CHANGELOG-v3.md and docs/CHANGELOG-v4.md.
+
+## Historical pre-v4 implementation notes
+
+The v4 rules above govern new work. The following notes document the previous implementation.
+
 # calls (pay-per-second USDC calling)
 
 > Built with Arc Studio - money-powered apps in minutes
@@ -150,3 +175,20 @@ bun run dev
 - Diagnostics use a local stand-in for Privy (`scripts/diag/harness.ts`: key pair, token minting, wallet lookup). The server only honours `PRIVY_AUTH_BASE` and `PRIVY_API_BASE` outside production. `scripts/diag/identity.ts` covers usernames and wallets.
 - Not testable in the sandbox: the real Google login, `createWallet`, `importWallet`, Privy's confirmation screens and silent signing, because there is no browser. The first run in a real browser is the proof.
 - 2026-11-21: Google refuses to load inside a frame, so it cannot sign in from the Studio preview (which sits in the studio.arc.io frame; the preview address returns 403 outside Studio). An email code was added as a second login method (`loginMethods: ['google', 'email']`); it works inside the frame, and the Privy app merges accounts by email, so the same address reaches the same user through either method. Google works when the app is opened in its own browser tab (for example on localhost after downloading the code, or on a hosted site added to Privy's allowed origins).
+
+## UI structure (Nomino design)
+
+- Screens are pure views in `src/ui/` (`auth-screens.tsx`, `app-screens.tsx`, shared pieces in `kit.tsx`). They take formatted props only, so they render without wallet, auth or server code.
+- Containers in `src/components/` (`OnboardingPage`, `HomeTab`, `CallsTab`, `WalletTab`, `CallSheet`) read the real hooks (`useAuth`, `useCall`, wagmi, `/api`) and pass values down. `src/App.tsx` is the shell: three tabs, the round call button, and the call sheet.
+- Design tokens live in `tailwind.config.js` (ink, canvas, brand, mint, good, bad) and `src/index.css` (the older `var(--...)` names map to the same palette).
+- Design preview with sample data: `bun run preview:build` then open `dist-preview/preview.html` (source in `src/preview/`, config in `vite.preview.config.ts`).
+- Not in the app because there is no backend for them yet: favourites, notifications, in-app search of people, "Missed" calls from the server (a call with 0 s and 0 charge is shown as missed), and a smart wallet (the build creates or imports a Privy wallet).
+
+## Build note: @stripe/stripe-js
+
+- `@stripe/stripe-js` is listed in `dependencies` on purpose. Privy's optional on-ramp code (`@stripe/crypto`) imports it, and `vite build` fails with "Rollup failed to resolve import @stripe/stripe-js" when it is missing. The app does not use Privy funding, so it never runs; the bundler only needs to find it. `bun run dev` works without it.
+
+## Motion
+
+- Shared helpers are in `src/ui/motion.tsx` (`Slides` for forward/back screens and tabs, `SheetPresence` for the call sheet, `Fade`, `Reveal`). `src/main.tsx` wraps the app in `<MotionConfig reducedMotion="user">`, so movement is dropped for people who prefer reduced motion.
+
