@@ -41,6 +41,9 @@ export const config = {
   /** Origins allowed to call the API and open the WebSocket (R3). */
   allowedOrigins: new Set([
     ...parseOrigins(process.env.APP_ORIGINS),
+    ...(process.env.VERCEL_URL ? [`https://${process.env.VERCEL_URL}`] : []),
+    ...(process.env.VERCEL_PROJECT_PRODUCTION_URL ? [`https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`] : []),
+    ...(process.env.VERCEL ? ['https://usenomino.vercel.app', 'https://nomino-testnet.vercel.app'] : []),
     ...(isProd ? [] : ['http://localhost:5173', 'http://127.0.0.1:5173']),
   ]),
   /**

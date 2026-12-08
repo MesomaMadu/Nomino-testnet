@@ -86,9 +86,9 @@ function MobileClient() {
   )
   const [speaker, setSpeaker] = useState(false)
   const inAudioPhase = live.call?.phase === 'connecting' || live.call?.phase === 'active'
+  const activeSpeaker = Boolean(inAudioPhase && speaker)
   useEffect(() => {
     if (!inAudioPhase) {
-      setSpeaker(false)
       void stopCallAudio()
       return
     }
@@ -99,11 +99,9 @@ function MobileClient() {
   }, [inAudioPhase, live.call?.id])
 
   function toggleSpeaker() {
-    setSpeaker((prev) => {
-      const next = !prev
-      void setSpeakerMode(next)
-      return next
-    })
+    const next = !activeSpeaker
+    setSpeaker(next)
+    void setSpeakerMode(next)
   }
 
   async function save(path: string, data: object, method = 'PUT') {
@@ -200,7 +198,7 @@ function MobileClient() {
 
   return (
     <>
-      <RemoteAudio stream={live.remote} volume={!isNativeAudioRouteSupported() && !speaker ? 0.35 : 1} />
+      <RemoteAudio stream={live.remote} volume={!isNativeAudioRouteSupported() && !activeSpeaker ? 0.35 : 1} />
       <MobileWorkspace
         account={user}
         balance={balance.data}
@@ -229,7 +227,7 @@ function MobileClient() {
         onAccept={live.onAccept}
         onDecline={live.onDecline}
         onMute={live.onMute}
-        speaker={speaker}
+        speaker={activeSpeaker}
         onSpeaker={toggleSpeaker}
         onEnd={live.onEnd}
         onDismiss={live.onDismiss}

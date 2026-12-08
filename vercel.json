@@ -2,6 +2,12 @@
   "installCommand": "bun install",
   "buildCommand": "bun run build",
   "outputDirectory": "dist",
+  "functions": {
+    "api/index.ts": {
+      "includeFiles": "apps/server/src/ledger/schema.sql",
+      "maxDuration": 30
+    }
+  },
   "headers": [
     {
       "source": "/downloads/(.*)\\.apk",
@@ -22,6 +28,7 @@
     }
   ],
   "rewrites": [
+    { "source": "/api/(.*)", "destination": "/api" },
     { "source": "/mobile", "destination": "/mobile.html" },
     { "source": "/mobile/(.*)", "destination": "/mobile.html" },
     { "source": "/app", "destination": "/app.html" },

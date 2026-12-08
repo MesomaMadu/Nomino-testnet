@@ -75,7 +75,19 @@ function MobileUsernameStep({ auth }: { auth: OnboardingAuth }) {
 }
 
 function MobileWalletStep({ auth, onLinked }: { auth: OnboardingAuth; onLinked: () => void }) {
-  const w = useWalletStep(onLinked)
+  const {
+    choice,
+    setChoice,
+    keyInput,
+    clearKey,
+    validateKey,
+    busy,
+    error,
+    hasExisting,
+    canContinue,
+    useExisting,
+    submit,
+  } = useWalletStep(onLinked)
   return (
     <Screen bg={BG.white}>
       <div className="flex min-h-dvh flex-col px-6 pb-7 pt-7">
@@ -83,7 +95,7 @@ function MobileWalletStep({ auth, onLinked }: { auth: OnboardingAuth; onLinked: 
           <IconButton
             label="Sign out"
             onClick={() => {
-              w.clearKey()
+              clearKey()
               void auth.signOut()
             }}
             soft
@@ -105,11 +117,11 @@ function MobileWalletStep({ auth, onLinked }: { auth: OnboardingAuth; onLinked: 
 
         <Reveal delay={0.15} className="mt-7 flex flex-col gap-3.5">
           <div className="flex flex-col gap-3.5" role="radiogroup" aria-label="Wallet type">
-            {w.hasExisting && (
+            {hasExisting && (
               <button
                 type="button"
-                onClick={w.useExisting}
-                disabled={w.busy}
+                onClick={useExisting}
+                disabled={busy}
                 className="rounded-[22px] border-[1.5px] border-line bg-white p-[18px] text-left disabled:opacity-45"
               >
                 <div className="text-lg font-semibold">Use my existing wallet</div>
@@ -121,16 +133,16 @@ function MobileWalletStep({ auth, onLinked }: { auth: OnboardingAuth; onLinked: 
             <button
               type="button"
               role="radio"
-              aria-checked={w.choice === 'create'}
-              onClick={() => w.setChoice('create')}
+              aria-checked={choice === 'create'}
+              onClick={() => setChoice('create')}
               className={`block w-full rounded-[22px] p-[18px] text-left transition-colors ${
-                w.choice === 'create' ? 'border-2 border-[#3b82f6] bg-[#f3f7ff]' : 'border-[1.5px] border-line bg-white'
+                choice === 'create' ? 'border-2 border-[#3b82f6] bg-[#f3f7ff]' : 'border-[1.5px] border-line bg-white'
               }`}
             >
               <div className="flex items-center justify-between">
                 <span
                   className={`grid h-11 w-11 place-items-center rounded-[14px] ${
-                    w.choice === 'create'
+                    choice === 'create'
                       ? 'bg-gradient-to-br from-mint to-[#3b82f6] text-white'
                       : 'bg-chip text-ink'
                   }`}
@@ -149,16 +161,16 @@ function MobileWalletStep({ auth, onLinked }: { auth: OnboardingAuth; onLinked: 
             <button
               type="button"
               role="radio"
-              aria-checked={w.choice === 'import'}
-              onClick={() => w.setChoice('import')}
+              aria-checked={choice === 'import'}
+              onClick={() => setChoice('import')}
               className={`block w-full rounded-[22px] p-[18px] text-left transition-colors ${
-                w.choice === 'import' ? 'border-2 border-[#3b82f6] bg-[#f3f7ff]' : 'border-[1.5px] border-line bg-white'
+                choice === 'import' ? 'border-2 border-[#3b82f6] bg-[#f3f7ff]' : 'border-[1.5px] border-line bg-white'
               }`}
             >
               <div className="flex items-center justify-between">
                 <span
                   className={`grid h-11 w-11 place-items-center rounded-[14px] ${
-                    w.choice === 'import'
+                    choice === 'import'
                       ? 'bg-gradient-to-br from-mint to-[#3b82f6] text-white'
                       : 'bg-chip text-ink'
                   }`}
@@ -175,7 +187,7 @@ function MobileWalletStep({ auth, onLinked }: { auth: OnboardingAuth; onLinked: 
         </Reveal>
 
         <AnimatePresence mode="wait" initial={false}>
-          {w.choice === 'import' ? (
+          {choice === 'import' ? (
             <motion.div
               key="import"
               className="mt-4"
@@ -188,13 +200,13 @@ function MobileWalletStep({ auth, onLinked }: { auth: OnboardingAuth; onLinked: 
                 Never import a key holding real funds. The key is sent straight to Privy and cleared before submission.
               </p>
               <input
-                ref={w.keyInput}
+                ref={keyInput}
                 className="field mono mt-3 !text-sm"
                 type="password"
                 autoComplete="off"
                 spellCheck={false}
                 placeholder="0x... private key"
-                onChange={(e) => w.validateKey(e.target.value.trim())}
+                onChange={(e) => validateKey(e.target.value.trim())}
                 aria-label="Private key"
               />
             </motion.div>
@@ -212,15 +224,15 @@ function MobileWalletStep({ auth, onLinked }: { auth: OnboardingAuth; onLinked: 
           )}
         </AnimatePresence>
 
-        {w.error && (
+        {error && (
           <p role="alert" className="mt-3 text-sm text-bad">
-            {w.error}
+            {error}
           </p>
         )}
 
         <div className="mt-auto pt-8">
-          <PrimaryButton disabled={!w.canContinue || w.busy} onClick={w.submit}>
-            {w.busy ? (w.choice === 'create' ? 'Creating…' : 'Importing…') : 'Continue'}
+          <PrimaryButton disabled={!canContinue || busy} onClick={submit}>
+            {busy ? (choice === 'create' ? 'Creating…' : 'Importing…') : 'Continue'}
           </PrimaryButton>
         </div>
       </div>

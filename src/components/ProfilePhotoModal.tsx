@@ -84,34 +84,51 @@ export function ProfilePhotoModal({
   const [cameraOn, setCameraOn] = useState(false)
   const [cameraErr, setCameraErr] = useState('')
 
-  function stopCamera() {
+  function releaseCameraTracks() {
     for (const track of streamRef.current?.getTracks() ?? []) track.stop()
     streamRef.current = null
+  }
+
+  function stopCamera() {
+    releaseCameraTracks()
     setCameraOn(false)
+  }
+
+  function handleClose() {
+    stopCamera()
+    setCameraErr('')
+    onClose()
   }
 
   useEffect(() => {
     if (!open) {
-      stopCamera()
-      setCameraErr('')
+      releaseCameraTracks()
       return
     }
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
+      if (e.key === 'Escape') {
+        releaseCameraTracks()
+        setCameraOn(false)
+        setCameraErr('')
+        onClose()
+      }
     }
     window.addEventListener('keydown', onKey)
     return () => {
       window.removeEventListener('keydown', onKey)
-      stopCamera()
+      releaseCameraTracks()
     }
   }, [open, onClose])
 
+  const activeCamera = open && cameraOn
+  const activeCameraErr = open ? cameraErr : ''
+
   useEffect(() => {
-    if (cameraOn && videoRef.current && streamRef.current) {
+    if (activeCamera && videoRef.current && streamRef.current) {
       videoRef.current.srcObject = streamRef.current
       void videoRef.current.play().catch(() => {})
     }
-  }, [cameraOn])
+  }, [activeCamera])
 
   function handleFile(file: File | undefined) {
     if (!file) return
@@ -155,9 +172,8 @@ export function ProfilePhotoModal({
     const v = videoRef.current
     if (!v || !v.videoWidth || !v.videoHeight) return
     savePhoto(cropSquareToDataUrl(v, v.videoWidth, v.videoHeight))
-    stopCamera()
     toast.success('Profile photo captured.')
-    onClose()
+    handleClose()
   }
 
   return (
@@ -174,7 +190,7 @@ export function ProfilePhotoModal({
             type="button"
             aria-label="Close"
             className="absolute inset-0 cursor-default bg-[#0e1626]/45 backdrop-blur-sm"
-            onClick={onClose}
+            onClick={handleClose}
           />
           <motion.section
             role="dialog"
@@ -191,7 +207,7 @@ export function ProfilePhotoModal({
               <button
                 type="button"
                 aria-label="Close dialog"
-                onClick={onClose}
+                onClick={handleClose}
                 className="grid h-9 w-9 place-items-center rounded-full bg-canvas text-ink transition hover:bg-chip"
               >
                 <X size={18} />
@@ -199,7 +215,7 @@ export function ProfilePhotoModal({
             </div>
 
             <div className="mt-5 flex flex-col items-center">
-              {cameraOn ? (
+              {activeCamera ? (
                 <div className="relative h-56 w-56 overflow-hidden rounded-full border-4 border-brandSoft bg-ink shadow-inner">
                   <video ref={videoRef} playsInline muted className="h-full w-full scale-x-[-1] object-cover" />
                 </div>
@@ -208,7 +224,7 @@ export function ProfilePhotoModal({
                   {photo ? <img src={photo} alt="Profile" className="h-full w-full object-cover" /> : initials}
                 </div>
               )}
-              {cameraErr && <p className="mt-3 text-center text-[12.5px] text-bad">{cameraErr}</p>}
+              {activeCameraErr && <p className="mt-3 text-center text-[12.5px] text-bad">{activeCameraErr}</p>}
             </div>
 
             <input
@@ -233,7 +249,7 @@ export function ProfilePhotoModal({
               }}
             />
 
-            {cameraOn ? (
+            {activeCamera ? (
               <div className="mt-6 flex gap-2.5">
                 <button
                   type="button"

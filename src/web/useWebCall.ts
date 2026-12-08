@@ -26,12 +26,14 @@ export function useWebCall(identity: string | undefined, onHistory: () => void) 
     ice = useRef<RTCIceCandidateInit[]>([]),
     config = useRef<RTCIceServer[] | null>(null)
   const refresh = useRef(onHistory)
-  refresh.current = onHistory
+  useEffect(() => {
+    refresh.current = onHistory
+  }, [onHistory])
   const commit = useCallback((next: WebCall | null) => {
     current.current = next
     setCall(next)
   }, [])
-  const clean = useCallback(() => {
+  const releaseMedia = useCallback(() => {
     pending.current = null
     for (const track of local.current?.getTracks() ?? []) track.stop()
     local.current = null
@@ -42,8 +44,11 @@ export function useWebCall(identity: string | undefined, onHistory: () => void) 
     }
     ice.current = []
     config.current = null
-    setRemote(null)
   }, [])
+  const clean = useCallback(() => {
+    releaseMedia()
+    setRemote(null)
+  }, [releaseMedia])
   function send(t: string, callId: string, rest: object = {}) {
     if (ws.current?.readyState !== WebSocket.OPEN)
       throw Error('Your calling connection is reconnecting. Try again shortly.')
@@ -60,13 +65,16 @@ export function useWebCall(identity: string | undefined, onHistory: () => void) 
     local.current = stream
   }
   useEffect(() => {
-    clean()
-    commit(null)
-    setNotice('')
-    if (!identity) return
+    if (!identity) {
+      releaseMedia()
+      current.current = null
+      return
+    }
     let disposed = false,
       retry: ReturnType<typeof setTimeout>,
-      socket: WebSocket | undefined
+      socket: WebSocket | undefined,
+      failures = 0,
+      everOpened = false
     async function connect() {
       try {
         const device = sessionStorage.getItem('nomino:device') ?? crypto.randomUUID()
@@ -83,7 +91,11 @@ export function useWebCall(identity: string | undefined, onHistory: () => void) 
         socket = s
         ws.current = s
         let queue = Promise.resolve()
-        s.onopen = () => setNotice('')
+        s.onopen = () => {
+          everOpened = true
+          failures = 0
+          setNotice('')
+        }
         function peer(id: string) {
           if (pc.current) return pc.current
           const p = new RTCPeerConnection({ iceServers: config.current ?? [] })
@@ -201,13 +213,26 @@ export function useWebCall(identity: string | undefined, onHistory: () => void) 
           if (disposed) return
           clean()
           commit(null)
-          setNotice('Reconnecting to Nomino…')
-          retry = setTimeout(connect, CALL.DELIVERY_ACK_MS)
+          failures++
+          if (!everOpened && failures >= 3) {
+            // Deployed on HTTP-only serverless edge without a WebSocket signaling host yet.
+            setNotice('')
+            return
+          }
+          setNotice(everOpened ? 'Reconnecting to Nomino…' : '')
+          const delay = Math.min(30_000, CALL.DELIVERY_ACK_MS * Math.pow(2, Math.min(failures - 1, 3)))
+          retry = setTimeout(connect, delay)
         }
       } catch {
         if (!disposed) {
-          setNotice('Calling service is reconnecting…')
-          retry = setTimeout(connect, CALL.DELIVERY_ACK_MS)
+          failures++
+          if (!everOpened && failures >= 3) {
+            setNotice('')
+            return
+          }
+          setNotice(everOpened ? 'Calling service is reconnecting…' : '')
+          const delay = Math.min(30_000, CALL.DELIVERY_ACK_MS * Math.pow(2, Math.min(failures - 1, 3)))
+          retry = setTimeout(connect, delay)
         }
       }
     }
@@ -223,9 +248,10 @@ export function useWebCall(identity: string | undefined, onHistory: () => void) 
       clearInterval(timer)
       socket?.close()
       ws.current = null
-      clean()
+      current.current = null
+      releaseMedia()
     }
-  }, [identity, clean, commit])
+  }, [identity, clean, commit, releaseMedia])
   const activeCallId = call?.phase === 'active' ? call.id : null
   useEffect(() => {
     if (!activeCallId) return
@@ -254,9 +280,9 @@ export function useWebCall(identity: string | undefined, onHistory: () => void) 
     return () => { stopped=true;clearInterval(interval) }
   }, [activeCallId])
   return {
-    call,
-    remote,
-    notice,
+    call: identity ? call : null,
+    remote: identity ? remote : null,
+    notice: identity ? notice : '',
     async onCall(input: string) {
       const target = dialTarget(input)
       if (!target) throw Error('Check the Nomino ID or handle.')

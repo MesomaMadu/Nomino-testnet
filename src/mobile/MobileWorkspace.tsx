@@ -115,7 +115,7 @@ export function MobileWorkspace(p: MobileWorkspaceProps) {
     [rows, filter, query],
   )
 
-  const today = new Date().toDateString()
+  const [today] = useState(() => new Date().toDateString())
   const todayCompleted = p.recents.filter(
     (r) => new Date(r.at).toDateString() === today && (r.reason === 'completed' || (r.seconds ?? 0) > 0),
   )

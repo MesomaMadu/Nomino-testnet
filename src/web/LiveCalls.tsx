@@ -336,6 +336,7 @@ export function LiveCallDialog({ initial, onClose, actions }: { initial: string;
 }
 
 export function LiveCallDock({ call, actions }: { call: WebCall; actions: WorkspaceProps }) {
+  const { onDelivered } = actions
   const incoming = call.direction === 'incoming'
   const inviting = call.phase === 'calling' || call.phase === 'ringing'
   const acknowledged = useRef('')
@@ -344,12 +345,12 @@ export function LiveCallDock({ call, actions }: { call: WebCall; actions: Worksp
     function deliver() {
       if (document.visibilityState !== 'visible' || acknowledged.current === call.id) return
       acknowledged.current = call.id
-      void perform(() => actions.onDelivered?.(call.id))
+      void perform(() => onDelivered?.(call.id))
     }
     deliver()
     document.addEventListener('visibilitychange', deliver)
     return () => document.removeEventListener('visibilitychange', deliver)
-  }, [actions.onDelivered, call.id, call.phase, incoming])
+  }, [onDelivered, call.id, call.phase, incoming])
   if (call.phase === 'ended')
     return (
       <aside className="fixed bottom-6 right-5 z-40 w-[calc(100vw-2.5rem)] max-w-[384px]">

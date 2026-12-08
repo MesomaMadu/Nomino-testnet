@@ -126,7 +126,7 @@ function callView(c: Call, viewerId: string) {
 export async function buildApp(): Promise<FastifyInstance> {
   const app = Fastify({
     // Behind the edge proxy on this host: trust its X-Forwarded-For so rate limits count real clients.
-    trustProxy: '127.0.0.1',
+    trustProxy: process.env.VERCEL ? true : '127.0.0.1',
     bodyLimit: 4 * 1024,
     // Every request gets an id that appears in its log line and in the x-request-id header.
     genReqId: () => randomUUID(),

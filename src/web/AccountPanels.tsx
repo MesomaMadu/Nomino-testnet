@@ -383,8 +383,12 @@ export function EarningsPanel({ actions, run }: { actions: WorkspaceProps; run: 
     (r) => r.direction === 'incoming' && r.amount != null && r.settled != null,
   )
   const [range, setRange] = useState('week')
-  const start = new Date()
-  start.setHours(0, 0, 0, 0)
+  const [todayStart] = useState(() => {
+    const d = new Date()
+    d.setHours(0, 0, 0, 0)
+    return d.getTime()
+  })
+  const start = new Date(todayStart)
   if (range === 'week') start.setDate(start.getDate() - 6)
   const filtered = rows.filter((r) => range === 'all' || Date.parse(r.at) >= start.getTime())
   const sum = (settled: boolean) =>

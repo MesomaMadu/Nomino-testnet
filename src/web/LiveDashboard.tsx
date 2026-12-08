@@ -32,10 +32,11 @@ export function LiveDashboard(props: WorkspaceProps & { account: Account; page: 
   const [filter,setFilter] = useState<CallFilter>('all')
   const [target,setTarget] = useState<string | null>(() => sessionStorage.getItem('nomino:pending-target'))
   const [copied,setCopied] = useState(false)
+  const [now] = useState(() => Date.now())
+  const [today] = useState(() => new Date().toDateString())
   const rows = useMemo(() => recents.map(rowFor),[recents])
-  const series = useMemo(() => buildAllSeries(recents,Date.now()),[recents])
+  const series = useMemo(() => buildAllSeries(recents,now),[recents,now])
   const balance = props.balance != null ? Number(props.balance)/1e6 : null
-  const today = new Date().toDateString()
   const todayCalls = recents.filter(r=>new Date(r.at).toDateString() === today && (r.reason === 'completed' || r.seconds))
   const sum = (data:Recent[], direction:Recent['direction']) => data.reduce((n,r)=> r.direction === direction ? n+Number(r.amount ?? 0)/1e6 : n,0)
   const setup = account.rateConfirmed ? null : {done:2,total:3}
