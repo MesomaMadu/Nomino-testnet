@@ -3,9 +3,9 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <title>Nomino — Talk by the second, pay by the second</title>
+  <title>Nomino | Talk by the second, pay by the second</title>
   <meta name="description" content="Encrypted peer-to-peer voice calls between Nomino IDs and wallets. Call saved contacts free, or settle quietly per second in Arc USDC." />
-  <meta property="og:title" content="Nomino — Talk by the second, pay by the second" />
+  <meta property="og:title" content="Nomino | Talk by the second, pay by the second" />
   <meta property="og:description" content="Encrypted peer-to-peer voice calls billed per second in USDC on Arc Testnet." />
   <meta name="theme-color" content="#141923" />
   <link rel="manifest" href="/manifest.webmanifest" />
@@ -1826,7 +1826,7 @@
         document.getElementById('live-peer').textContent = '@lara';
         document.getElementById('live-phase-pill').textContent = 'In call';
         document.getElementById('live-conn').textContent = 'Loudspeaker active';
-        document.getElementById('live-status').textContent = 'Controls ready — mute or switch speaker anytime.';
+        document.getElementById('live-status').textContent = 'Controls ready · mute or switch speaker anytime.';
         updateLiveReadout();
         controlsDemoTimer = setTimeout(() => {
           if (liveStep !== 'controls') return;
@@ -1853,7 +1853,7 @@
       document.getElementById('live-conn').textContent = 'Audio connected';
       document.getElementById('live-status').textContent = isPaid
         ? 'Payments are up to date.'
-        : 'Saved contact call — no USDC locked.';
+        : 'Saved contact call · no USDC locked.';
       updateLiveReadout();
     }
 
