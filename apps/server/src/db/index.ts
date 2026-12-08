@@ -15,7 +15,25 @@ pg.types.setTypeParser(20, (v) => v)
 let pool: pg.Pool | undefined
 export function db(): pg.Pool {
   if (!pool) {
-    pool = new pg.Pool({ connectionString: config.databaseUrl(), max: config.pgPoolMax })
+    const raw = config.databaseUrl()
+    const needsSsl =
+      /supabase\.(co|com)|sslmode=(require|verify-ca|verify-full)/i.test(raw) &&
+      !/@(127\.0\.0\.1|localhost)(:|\/)/i.test(raw)
+    let connectionString = raw
+    if (needsSsl) {
+      try {
+        const u = new URL(raw)
+        u.searchParams.delete('sslmode')
+        connectionString = u.toString()
+      } catch {
+        // leave raw string as-is if unparseable
+      }
+    }
+    pool = new pg.Pool({
+      connectionString,
+      max: config.pgPoolMax,
+      ...(needsSsl ? { ssl: { rejectUnauthorized: false } } : {}),
+    })
     // An idle client erroring (database restart) must not take the process down.
     pool.on('error', (error) => log.warn('postgres pool error', { error }))
   }
