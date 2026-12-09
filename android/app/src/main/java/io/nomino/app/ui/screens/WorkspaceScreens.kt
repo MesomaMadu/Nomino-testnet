@@ -35,10 +35,10 @@ import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MicOff
 import androidx.compose.material.icons.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -131,7 +131,6 @@ fun NativeWorkspaceScreen(
     val clipboard = LocalClipboardManager.current
     var showDialSheet by remember { mutableStateOf(false) }
     var dialPrefill by remember { mutableStateOf("") }
-    var showAccountSheet by remember { mutableStateOf(false) }
 
     LaunchedEffect(state.toastMessage) {
         val msg = state.toastMessage
@@ -211,6 +210,19 @@ fun NativeWorkspaceScreen(
                         unselectedTextColor = NominoMute,
                     ),
                 )
+                NavigationBarItem(
+                    selected = state.selectedTab == WorkspaceTab.ACCOUNT,
+                    onClick = { onSelectTab(WorkspaceTab.ACCOUNT) },
+                    icon = { Icon(Icons.Rounded.Person, contentDescription = "Account") },
+                    label = { Text("Account", fontWeight = FontWeight.Medium) },
+                    colors = NavigationBarItemDefaults.colors(
+                        selectedIconColor = NominoInk,
+                        selectedTextColor = NominoInk,
+                        indicatorColor = NominoChip,
+                        unselectedIconColor = NominoMute,
+                        unselectedTextColor = NominoMute,
+                    ),
+                )
             }
         },
     ) { innerPadding ->
@@ -222,7 +234,6 @@ fun NativeWorkspaceScreen(
                 contacts = state.contacts,
                 recents = state.recents,
                 onRefresh = onRefresh,
-                onOpenAccount = { showAccountSheet = true },
                 onCopyId = {
                     clipboard.setText(AnnotatedString(formatNominoId(account.nominoId)))
                 },
@@ -250,6 +261,26 @@ fun NativeWorkspaceScreen(
                 onOpenFaucet = onOpenFaucet,
                 onRefresh = onRefresh,
             )
+            WorkspaceTab.ACCOUNT -> LazyColumn(
+                modifier = Modifier
+                    .padding(innerPadding)
+                    .fillMaxSize()
+                    .statusBarsPadding(),
+                contentPadding = PaddingValues(vertical = 12.dp),
+            ) {
+                item {
+                    AccountAndContactsSheetContent(
+                        account = account,
+                        contacts = state.contacts,
+                        onCopyId = { clipboard.setText(AnnotatedString(formatNominoId(account.nominoId))) },
+                        onSaveProfile = onSaveProfile,
+                        onAddContact = onAddContact,
+                        onRemoveContact = onRemoveContact,
+                        onSignOut = onSignOut,
+                    )
+                }
+                item { Spacer(Modifier.height(72.dp)) }
+            }
         }
     }
 
@@ -271,29 +302,6 @@ fun NativeWorkspaceScreen(
             )
         }
     }
-
-    if (showAccountSheet) {
-        ModalBottomSheet(
-            onDismissRequest = { showAccountSheet = false },
-            containerColor = NominoWhite,
-        ) {
-            AccountAndContactsSheetContent(
-                account = account,
-                contacts = state.contacts,
-                onCopyId = { clipboard.setText(AnnotatedString(formatNominoId(account.nominoId))) },
-                onSaveProfile = { displayName, ratePerMin ->
-                    onSaveProfile(displayName, ratePerMin)
-                    showAccountSheet = false
-                },
-                onAddContact = onAddContact,
-                onRemoveContact = onRemoveContact,
-                onSignOut = {
-                    showAccountSheet = false
-                    onSignOut()
-                },
-            )
-        }
-    }
 }
 
 @Composable
@@ -304,7 +312,6 @@ private fun HomeTabContent(
     contacts: List<NominoContact>,
     recents: List<NominoRecent>,
     onRefresh: () -> Unit,
-    onOpenAccount: () -> Unit,
     onCopyId: () -> Unit,
     onQuickDial: (String) -> Unit,
 ) {
@@ -347,25 +354,14 @@ private fun HomeTabContent(
                         )
                     }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    IconButton(
-                        onClick = onRefresh,
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .background(NominoWhite),
-                    ) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = "Refresh", tint = NominoInk)
-                    }
-                    IconButton(
-                        onClick = onOpenAccount,
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .background(NominoInk),
-                    ) {
-                        Icon(Icons.Rounded.Settings, contentDescription = "Account", tint = NominoWhite)
-                    }
+                IconButton(
+                    onClick = onRefresh,
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(NominoWhite),
+                ) {
+                    Icon(Icons.Rounded.Refresh, contentDescription = "Refresh", tint = NominoInk)
                 }
             }
         }

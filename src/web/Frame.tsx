@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { Bell, Camera, Clock, Home, LogOut, Phone, Search, Settings, UserRound, Wallet } from 'lucide-react'
+import { Bell, Camera, Clock, Home, LogOut, Phone, Search, UserRound, Wallet } from 'lucide-react'
 import { ProfilePhotoModal, useProfilePhoto } from '@/components/ProfilePhotoModal'
 import { LogoMark } from '@/ui/kit'
 import { EASE, SILK } from '@/ui/motion'
@@ -13,7 +13,7 @@ const NAV: { id: WebPage; label: string; Icon: typeof Home }[] = [
   { id: 'overview', label: 'Overview', Icon: Home },
   { id: 'calls', label: 'Calls', Icon: Clock },
   { id: 'wallet', label: 'Wallet', Icon: Wallet },
-  { id: 'account', label: 'Settings', Icon: Settings },
+  { id: 'account', label: 'Account', Icon: UserRound },
 ]
 
 const TITLE: Record<WebPage, string> = { overview: 'Overview', calls: 'Calls', wallet: 'Wallet', account: 'Account' }
@@ -82,20 +82,18 @@ function RailButton({
 function FloatingPillRail({
   page,
   onPage,
-  onSignOut,
 }: {
   page: WebPage
   onPage: (p: WebPage) => void
-  onSignOut: () => void
 }) {
   return (
     <aside
-      className="flex shrink-0 flex-row items-center justify-between gap-3 md:w-[56px] md:flex-col md:pt-7"
+      className="fixed bottom-4 left-1/2 z-30 -translate-x-1/2 md:static md:left-auto md:bottom-auto md:z-auto md:w-[56px] md:shrink-0 md:translate-x-0 md:pt-7"
       aria-label="Main"
     >
       <nav
         aria-label="Primary"
-        className="flex flex-row gap-2 rounded-[28px] bg-ink p-1.5 shadow-[0_12px_28px_-10px_rgba(20,25,35,0.35)] md:w-[56px] md:flex-col"
+        className="flex flex-row items-center gap-2 rounded-[28px] bg-ink p-1.5 shadow-[0_14px_34px_-10px_rgba(20,25,35,0.45)] md:w-[56px] md:flex-col"
       >
         {NAV.map(({ id, label, Icon }) => (
           <RailButton key={id} label={label} active={page === id} pillGroup="desktop-rail-pill" onClick={() => onPage(id)}>
@@ -103,15 +101,6 @@ function FloatingPillRail({
           </RailButton>
         ))}
       </nav>
-
-      <div className="flex flex-row gap-2 rounded-[28px] bg-ink p-1.5 shadow-[0_12px_28px_-10px_rgba(20,25,35,0.35)] md:w-[56px] md:flex-col">
-        <RailButton label="Account & ID" active={false} onClick={() => onPage('account')}>
-          <UserRound size={18} strokeWidth={1.65} />
-        </RailButton>
-        <RailButton label="Sign out" onClick={onSignOut}>
-          <LogOut size={18} strokeWidth={1.65} />
-        </RailButton>
-      </div>
     </aside>
   )
 }
@@ -227,7 +216,7 @@ function ProfileMenu({
             e.stopPropagation()
             onOpenPhoto()
           }}
-          className="absolute -bottom-0.5 -right-0.5 grid h-5 w-5 place-items-center rounded-full border-2 border-canvas bg-white text-ink shadow-sm transition-colors hover:bg-brand hover:text-white"
+          className="absolute -bottom-0.5 -right-0.5 hidden h-5 w-5 place-items-center rounded-full border-2 border-canvas bg-white text-ink shadow-sm transition-colors hover:bg-brand hover:text-white sm:grid"
         >
           <Camera size={10} strokeWidth={2.2} />
         </motion.button>
@@ -312,22 +301,22 @@ export function Frame({ page, onPage, handle, alerts, onNewCall, newCallDisabled
           className="mx-auto flex min-h-[calc(100dvh-24px)] max-w-[1440px] flex-col gap-6 rounded-[28px] border border-[#e4e7ee] bg-canvas p-4 shadow-[0_24px_60px_-12px_rgba(29,35,48,0.12)] sm:min-h-[calc(100dvh-40px)] sm:p-6 lg:min-h-[calc(100dvh-48px)] lg:p-7"
         >
           {/* Top Utility Header */}
-          <header className="z-20 flex shrink-0 items-center justify-between gap-4">
+          <header className="z-20 flex shrink-0 items-center justify-between gap-2 sm:gap-4">
             <motion.button
               type="button"
               whileHover={{ scale: 1.02 }}
               whileTap={{ scale: 0.96 }}
               onClick={() => onPage('overview')}
-              className="flex items-center gap-3 text-left"
+              className="flex shrink-0 items-center gap-2.5 text-left sm:gap-3"
               aria-label="Nomino home"
             >
-              <span className="grid h-11 w-11 shrink-0 place-items-center overflow-hidden rounded-full bg-ink">
-                <LogoMark size={38} breathing />
+              <span className="grid h-10 w-10 shrink-0 place-items-center overflow-hidden rounded-full bg-ink sm:h-11 sm:w-11">
+                <LogoMark size={34} breathing />
               </span>
-              <span className="text-[19px] font-semibold tracking-[-0.025em] text-ink">Nomino</span>
+              <span className="text-[17px] font-semibold tracking-[-0.025em] text-ink sm:text-[19px]">Nomino</span>
             </motion.button>
 
-            <div className="flex items-center gap-2.5 sm:gap-3">
+            <div className="flex shrink-0 items-center gap-2 sm:gap-3">
               <AlertsMenu alerts={alerts} onPage={onPage} />
 
               <form
@@ -355,7 +344,7 @@ export function Frame({ page, onPage, handle, alerts, onNewCall, newCallDisabled
                 whileTap={newCallDisabled ? undefined : { scale: 0.94 }}
                 transition={{ type: 'spring', stiffness: 420, damping: 24 }}
                 onClick={onNewCall}
-                className="flex h-11 items-center gap-2 rounded-full bg-ink px-4 text-[13px] font-medium text-white transition-colors duration-150 hover:bg-inkHover disabled:opacity-50"
+                className="flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-ink px-3.5 text-[13px] font-medium text-white transition-colors duration-150 hover:bg-inkHover disabled:opacity-50 sm:h-11 sm:gap-2 sm:px-4"
               >
                 <Phone size={15} strokeWidth={1.7} /> New call
               </motion.button>
@@ -369,9 +358,9 @@ export function Frame({ page, onPage, handle, alerts, onNewCall, newCallDisabled
             </div>
           </header>
 
-          {/* Body: Floating Pill Rail + Animated Main Content */}
-          <div className="flex min-h-0 flex-1 flex-col gap-6 md:flex-row">
-            <FloatingPillRail page={page} onPage={onPage} onSignOut={onSignOut} />
+          {/* Body: Floating Pill Rail (bottom dock on mobile, left rail on desktop) + Animated Main Content */}
+          <div className="flex min-h-0 flex-1 flex-col gap-6 pb-20 md:flex-row md:pb-0">
+            <FloatingPillRail page={page} onPage={onPage} />
 
             <main className="min-w-0 flex-1">
               <AnimatePresence mode="wait" initial={false}>

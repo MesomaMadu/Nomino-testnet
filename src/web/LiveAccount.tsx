@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { toast } from 'sonner'
-import { Check, Mic } from 'lucide-react'
+import { Check, LogOut, Mic } from 'lucide-react'
 import { CALL } from '@shared/config/call'
 import { dialTarget } from '@shared/nomino-id'
 import { useDeviceTest } from '@/hooks/useDeviceTest'
@@ -51,5 +51,15 @@ export function LiveAccount({ account, ...actions }: WorkspaceProps & { account:
       <ul className="mt-3 divide-y divide-hair">{actions.contacts?.map(c => <li key={c.nominoId} className="flex items-center gap-2 py-2"><Check size={15}/>{labelTarget(c.nominoId)}<button disabled={busy} className="ml-auto text-brand" onClick={() => void save(() => actions.onRemoveContact?.(c.nominoId), 'Contact removed.')}>Remove</button></li>)}</ul>
     </Card>
     {actions.onEnableNotifications && <NotificationsPanel actions={actions} run={perform} />}
+    <Card title="Session" subtitle={`Signed in as @${account.handle ?? labelTarget(account.nominoId)}.`} icon={<LogOut size={19} />}>
+      <button
+        type="button"
+        disabled={busy}
+        onClick={() => void perform(actions.onSignOut)}
+        className="inline-flex h-11 items-center gap-2 rounded-full border border-bad/25 bg-badSoft px-6 text-[14px] font-semibold text-bad transition-colors hover:bg-bad hover:text-white disabled:opacity-45"
+      >
+        <LogOut size={16} strokeWidth={1.8} /> Sign out
+      </button>
+    </Card>
   </div>
 }

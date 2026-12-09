@@ -217,16 +217,6 @@ export function MobileWorkspace(p: MobileWorkspaceProps) {
                     >
                       Copy Nomino ID
                     </button>
-                    <button
-                      type="button"
-                      className="block h-11 w-full rounded-xl px-3 text-left text-[15px] font-medium text-bad hover:bg-canvas"
-                      onClick={() => {
-                        setMenuOpen(false)
-                        void p.onSignOut().catch((e) => toast.error(e instanceof Error ? e.message : 'Sign-out failed.'))
-                      }}
-                    >
-                      Sign out
-                    </button>
                   </div>
                 </>
               )

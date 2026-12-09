@@ -18,7 +18,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-enum class WorkspaceTab { HOME, CALLS, WALLET }
+enum class WorkspaceTab { HOME, CALLS, WALLET, ACCOUNT }
 
 data class ActiveCallSession(
     val target: String,
