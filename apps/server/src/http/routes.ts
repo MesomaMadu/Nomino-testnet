@@ -29,7 +29,7 @@ import {
 import { busyCallee, callOf, peers } from '../signaling/rooms.ts'
 import { closeSocketFor } from '../signaling/index.ts'
 import { AlreadyInCall, cancelUnregistered, registerLive, submitLock } from '../signaling/calls.ts'
-import { createCallBody, lockBody, privyBody, profileBody, usernameBody, walletBody } from './schemas.ts'
+import { createCallBody, lockBody, nativeExchangeBody, privyBody, profileBody, usernameBody, walletBody } from './schemas.ts'
 
 /**
  * HTTPS API (spec 8.3): Fastify, JSON-schema validation on every body with unknown fields
@@ -245,6 +245,36 @@ export async function buildApp(): Promise<FastifyInstance> {
     // A new session id on every sign-in; a pre-login id is never reused.
     await destroySession(sid(req))
     const value = await createSession(user.id, (address as `0x${string}` | null) ?? null)
+    void reply.header('set-cookie', sessionCookie(value, config.sessionAbsoluteSeconds))
+    return { ok: true }
+  })
+
+  // One-time exchange code for native Android (Chrome Custom Tabs -> io.nomino.app://auth?code=...).
+  app.post('/auth/native-code', { preHandler: authed }, async (req) => {
+    const code = randomBytes(32).toString('base64url')
+    const user = await getUserById(req.session!.userId)
+    const payload = JSON.stringify({
+      userId: req.session!.userId,
+      address: (user?.address ?? req.session!.address ?? null) as string | null,
+    })
+    await kv().set(`native_code:${code}`, payload, 'EX', 120)
+    return { code }
+  })
+
+  app.post('/auth/native-exchange', { schema: { body: nativeExchangeBody }, preHandler: authLimit }, async (req, reply) => {
+    const { code } = req.body as { code: string }
+    const raw = await kv().getdel(`native_code:${code}`)
+    if (!raw) return err(reply, 401, 'invalid-code')
+    let parsed: { userId: string; address: string | null }
+    try {
+      parsed = JSON.parse(raw) as { userId: string; address: string | null }
+    } catch {
+      return err(reply, 401, 'invalid-code')
+    }
+    const user = await getUserById(parsed.userId)
+    if (!user) return err(reply, 401, 'invalid-code')
+    await destroySession(sid(req))
+    const value = await createSession(user.id, (user.address as `0x${string}` | null) ?? null)
     void reply.header('set-cookie', sessionCookie(value, config.sessionAbsoluteSeconds))
     return { ok: true }
   })

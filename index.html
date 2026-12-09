@@ -322,6 +322,29 @@
       transform-origin: center bottom;
       will-change: transform;
     }
+    .mbp-base {
+      display: none;
+      position: relative;
+      height: 15px;
+      margin: 0 -22px;
+      border-radius: 2px 2px 14px 14px;
+      background: linear-gradient(180deg, #545e73 0%, #2a3140 36%, #141923 100%);
+      box-shadow:
+        0 1px 0 rgba(255, 255, 255, 0.34) inset,
+        0 16px 34px -8px rgba(0, 0, 0, 0.72);
+    }
+    .mbp-base::before {
+      content: '';
+      position: absolute;
+      top: 0;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 112px;
+      height: 5px;
+      border-radius: 0 0 6px 6px;
+      background: linear-gradient(180deg, #0d1118 0%, #202735 100%);
+      box-shadow: 0 1px 0 rgba(255, 255, 255, 0.14);
+    }
     .mbp-bezel {
       position: relative; border-radius: 12px 12px 0 0; background: #101216; padding: 2px 2px 0; overflow: hidden;
     }
@@ -432,6 +455,8 @@
         -1px 0 0 rgba(255, 255, 255, 0.18) inset,
         1px 0 0 rgba(255, 255, 255, 0.18) inset,
         0 34px 72px -16px rgba(10, 14, 24, 0.48);
+      transform-origin: center bottom;
+      transform: translate3d(0, var(--ty, 0px), 0) scale(var(--ph-scale, 1));
       will-change: transform;
     }
     .phone-shell::before {
@@ -744,16 +769,48 @@
       .hero-framed-slab {
         height: auto !important; min-height: 0 !important;
         justify-content: flex-start;
-        padding: 26px 18px 0; border-radius: 24px;
+        padding: 26px 18px 24px; border-radius: 24px;
       }
       .hero-content-stack { height: auto; gap: 18px; }
       .hero-center { margin: 0; padding: 4px 0 0; transform: translate3d(0, 14px, 0); }
-      .mbp-stage { margin: 6px auto 0; }
+      .mbp-stage {
+        position: relative;
+        width: 100%;
+        height: var(--mbp-h, 215px);
+        margin: 8px auto 0;
+        overflow: visible;
+        display: flex;
+        justify-content: center;
+        align-items: flex-start;
+      }
+      .mbp-scale-frame {
+        width: 960px;
+        flex-shrink: 0;
+        transform-origin: top center;
+        transform: scale(var(--mbp-scale, 0.35));
+      }
+      .mbp-lid {
+        border-radius: 22px 22px 4px 4px;
+        padding: 12px 12px 10px;
+      }
+      .mbp-bezel { border-radius: 14px; padding: 2px; }
+      .mbp-base { display: block; }
+      .phone-stage {
+        height: 368px;
+        border-radius: 24px;
+        padding: 0 12px;
+      }
+      .phone-shell {
+        width: 366px;
+        min-width: 366px;
+        height: 650px;
+        margin-bottom: -182px;
+      }
       .slide-inner { padding: 56px 20px 44px; }
       .deck-last .slide-inner { padding-bottom: 28px; }
       .deck-foot { margin-top: 26px; padding-top: 18px; }
-      .phone-split, .phone-split.flip, .craft-split, .trust-box, .md-row2 { grid-template-columns: 1fr; gap: 28px; }
-      .kpi-4, .pricing-grid, .md-bento { grid-template-columns: 1fr; }
+      .phone-split, .phone-split.flip, .craft-split, .trust-box { grid-template-columns: 1fr; gap: 28px; }
+      .kpi-4, .pricing-grid { grid-template-columns: 1fr; }
       .slide-rail, .nav-left { display: none; }
     }
 
@@ -849,7 +906,8 @@
           </div>
 
           <!-- Complete Space Black MacBook Pro 2025 Dashboard (rises smoothly on beat 2) -->
-          <div class="mbp-stage">
+          <div class="mbp-stage" id="mbp-stage">
+          <div class="mbp-scale-frame" id="mbp-scale-frame">
           <div class="mbp-lid" id="mbp-lid">
             <div class="mbp-bezel">
               <div class="mbp-notch"><span class="lens"></span><span class="led"></span></div>
@@ -996,6 +1054,8 @@
                 </div>
               </div>
             </div>
+          </div>
+          <div class="mbp-base" aria-hidden="true"></div>
           </div>
         </div>
         </div>
@@ -2148,6 +2208,8 @@
     /* 8. WEIGHTED LIQUID SCROLL + ZOOM-OUT SLIDE DECK + UNIVERSAL SLIDE REVEAL */
     const railDots = Array.from(document.querySelectorAll('.rail-dot'));
     const progressBar = document.getElementById('scroll-progress');
+    const mbpStage = document.getElementById('mbp-stage');
+    const mbpScaleFrame = document.getElementById('mbp-scale-frame');
     const mbpLid = document.getElementById('mbp-lid');
     const xmPhones = [
       document.getElementById('xm-phone-1'),
@@ -2159,6 +2221,27 @@
     function recalcLayout() {
       metrics.vh = window.innerHeight;
       metrics.desktop = window.innerWidth > 980;
+      if (!metrics.desktop) {
+        if (mbpStage && mbpScaleFrame) {
+          const availW = Math.max(240, mbpStage.clientWidth - 16);
+          const scale = clamp(availW / 1004, 0.28, 0.92);
+          mbpStage.style.setProperty('--mbp-scale', scale.toFixed(4));
+          const naturalH = mbpScaleFrame.offsetHeight || 560;
+          mbpStage.style.setProperty('--mbp-h', `${Math.ceil(naturalH * scale)}px`);
+        }
+        xmPhones.forEach((ph) => {
+          if (!ph || !ph.parentElement) return;
+          const stageW = ph.parentElement.clientWidth || window.innerWidth - 40;
+          const phScale = clamp((stageW - 68) / 366, 0.58, 0.76);
+          ph.style.setProperty('--ph-scale', phScale.toFixed(4));
+        });
+      } else {
+        if (mbpStage) {
+          mbpStage.style.removeProperty('--mbp-scale');
+          mbpStage.style.removeProperty('--mbp-h');
+        }
+        xmPhones.forEach((ph) => { if (ph) ph.style.setProperty('--ph-scale', '1'); });
+      }
       metrics.maxY = Math.max(1, document.documentElement.scrollHeight - metrics.vh);
       metrics.tops = tracks.map((t) => t.offsetTop);
       metrics.heights = tracks.map((t) => t.offsetHeight);
@@ -2334,12 +2417,12 @@
             const slideTop = metrics.tops[p + 1];
             const enter = clamp(1 - (slideTop - smoothY) / vh, 0, 1);
             const eased = 1 - Math.pow(1 - enter, 3);
-            ph.style.transform = `translate3d(0, ${((1 - eased) * 52).toFixed(2)}px, 0)`;
+            ph.style.setProperty('--ty', `${((1 - eased) * 52).toFixed(2)}px`);
           } else {
             const r = tracks[p + 1].getBoundingClientRect();
             const enter = clamp((vh - r.top) / (vh * 0.85), 0, 1);
             const eased = 1 - Math.pow(1 - enter, 3);
-            ph.style.transform = `translate3d(0, ${((1 - eased) * 32).toFixed(2)}px, 0)`;
+            ph.style.setProperty('--ty', `${((1 - eased) * 28).toFixed(2)}px`);
           }
         }
         if (mbpLid && smoothY < vh * 1.2) {

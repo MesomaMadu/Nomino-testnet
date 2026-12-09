@@ -4,7 +4,7 @@ import { toast } from 'sonner'
 import { formatId } from '@shared/nomino-id'
 import { shortAddr } from '@/lib/format'
 import { CallsView, HomeView, WalletView, type CallFilter, type CallRowView } from '@/ui/app-screens'
-import { BottomNav, Pill, type Tab } from '@/ui/kit'
+import { BottomNav, type Tab } from '@/ui/kit'
 import { SheetPresence, Slides } from '@/ui/motion'
 import { amount, duration, labelTarget, reasonLabel, safeTxUrl } from '@/web/workspace-format'
 import type { Account, Contact, Recent, WebCall } from '@/web/workspace-types'
@@ -237,29 +237,6 @@ export function MobileWorkspace(p: MobileWorkspaceProps) {
                 {p.notice}
               </p>
             )}
-
-            <div className="rounded-card bg-white p-4">
-              <div className="flex items-center justify-between gap-2">
-                <div className="min-w-0">
-                  <div className="text-xs font-medium uppercase tracking-wide text-mute">Your Nomino ID</div>
-                  <div className="mono mt-0.5 truncate text-[15px] font-semibold">{formatId(p.account.nominoId)}</div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setAccountOpen(true)}
-                  className="shrink-0 rounded-full bg-canvas px-3.5 py-2 text-xs font-semibold text-ink"
-                >
-                  ID &amp; Contacts
-                </button>
-              </div>
-              <div className="mt-3 flex flex-wrap items-center gap-2">
-                <Pill tone={p.account.rateConfirmed ? 'good' : 'bad'}>
-                  {p.account.rateConfirmed ? 'Ready for calls' : 'Confirm rate to call'}
-                </Pill>
-                <Pill tone="neutral">{p.contacts.length} {p.contacts.length === 1 ? 'contact' : 'contacts'}</Pill>
-              </div>
-              <p className="mt-2.5 text-xs text-mute">Keep Nomino open to receive incoming calls.</p>
-            </div>
           </HomeView>
         )}
 

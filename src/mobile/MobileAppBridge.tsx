@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import { PrivyProvider, useExportWallet, useLoginWithEmail, useLoginWithOAuth, usePrivy, useWallets } from '@privy-io/react-auth'
+import { useEffect, useRef, useState } from 'react'
+import { PrivyProvider, useCreateWallet, useExportWallet, useLoginWithEmail, useLoginWithOAuth, usePrivy, useWallets } from '@privy-io/react-auth'
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query'
 import { MotionConfig } from 'framer-motion'
 import { Toaster } from 'sonner'
@@ -21,12 +21,26 @@ const chain = createPublicClient({ chain: arcTestnet, transport: http() })
 function MobileClient() {
   const privy = usePrivy()
   const { wallets } = useWallets()
+  const { createWallet } = useCreateWallet()
   const { exportWallet } = useExportWallet()
   const { sendCode, loginWithCode } = useLoginWithEmail()
   const { initOAuth } = useLoginWithOAuth()
   const [authError, setAuthError] = useState<string | null>(null)
   const [emailBusy, setEmailBusy] = useState(false)
   const [revision, setRevision] = useState(0)
+  const [nativeHandoffUrl, setNativeHandoffUrl] = useState<string | null>(null)
+  const [nativeMode] = useState(() => {
+    const params = new URLSearchParams(window.location.search)
+    if (params.get('native_auth') === '1') {
+      sessionStorage.setItem('nomino:native-auth', '1')
+      const p = params.get('provider')
+      if (p) sessionStorage.setItem('nomino:native-provider', p)
+      return true
+    }
+    return sessionStorage.getItem('nomino:native-auth') === '1'
+  })
+  const nativeOAuthStarted = useRef(false)
+  const nativeHandoffStarted = useRef(false)
   const qc = useQueryClient()
   const did = privy.user?.id
 
@@ -51,6 +65,44 @@ function MobileClient() {
   })
 
   const enabled = privy.ready && privy.authenticated && !!did && !!session.data && !!account.data
+
+  useEffect(() => {
+    if (!nativeMode || !privy.ready || privy.authenticated || nativeOAuthStarted.current) return
+    const provider = sessionStorage.getItem('nomino:native-provider')
+    const hasOAuthReturn = window.location.search.includes('privy_oauth')
+    if (provider === 'google' && !hasOAuthReturn) {
+      nativeOAuthStarted.current = true
+      sessionStorage.removeItem('nomino:native-provider')
+      void initOAuth({ provider: 'google' }).catch(() => {
+        setAuthError('Tap Continue with Google below to finish signing in.')
+      })
+    }
+  }, [nativeMode, privy.ready, privy.authenticated, initOAuth])
+
+  useEffect(() => {
+    if (!nativeMode || !enabled || nativeHandoffStarted.current) return
+    nativeHandoffStarted.current = true
+    void (async () => {
+      try {
+        if (!account.data?.address) {
+          const existing = wallets.find((w) => w.walletClientType === 'privy')
+          const addr = existing?.address ?? (await createWallet().catch(() => null))?.address
+          if (addr) {
+            await api('/me/wallet', { method: 'PUT', body: JSON.stringify({ address: addr }) }).catch(() => {})
+          }
+        }
+        const { code } = await api<{ code: string }>('/auth/native-code', { method: 'POST', body: '{}' })
+        sessionStorage.removeItem('nomino:native-auth')
+        sessionStorage.removeItem('nomino:native-provider')
+        const deepLink = `io.nomino.app://auth?code=${encodeURIComponent(code)}`
+        setNativeHandoffUrl(deepLink)
+        window.location.assign(deepLink)
+      } catch {
+        nativeHandoffStarted.current = false
+        setAuthError('Signed in, but could not return to the Nomino app automatically. Tap retry.')
+      }
+    })()
+  }, [nativeMode, enabled, account.data?.address, wallets, createWallet])
 
   const recents = useQuery({
     queryKey: ['recents', did],
@@ -148,6 +200,32 @@ function MobileClient() {
   const user = enabled ? account.data : null
   const embedded = wallets.find((w) => w.address.toLowerCase() === user?.address?.toLowerCase())
   const complete = Boolean(user?.handle && user.address)
+
+  if (nativeMode && (nativeHandoffUrl || enabled)) {
+    return (
+      <div className="flex min-h-dvh flex-col items-center justify-center bg-[#f5f6f9] px-6 text-center text-[#1d2330]">
+        <div className="w-full max-w-sm rounded-[28px] border border-[#e4e7ee] bg-white p-7 shadow-sm">
+          <div className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-[#1d2330]">
+            <svg width="28" height="28" viewBox="0 0 36 36" fill="none">
+              <path d="M9 18h3M15 12v12M21 8v20M27 14v8" stroke="#3fd6a6" strokeWidth="3.2" strokeLinecap="round" />
+            </svg>
+          </div>
+          <h1 className="mt-5 text-[22px] font-semibold tracking-[-0.02em]">Returning to Nomino…</h1>
+          <p className="mt-2 text-sm leading-relaxed text-[#4b5563]">
+            Your Google / email account and Arc Testnet wallet are connected.
+          </p>
+          {nativeHandoffUrl && (
+            <a
+              href={nativeHandoffUrl}
+              className="mt-6 inline-flex h-12 w-full items-center justify-center rounded-full bg-[#1d2330] text-sm font-semibold text-white"
+            >
+              Open Nomino App
+            </a>
+          )}
+        </div>
+      </div>
+    )
+  }
 
   if (!complete || !user) {
     return (

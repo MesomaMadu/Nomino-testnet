@@ -58,3 +58,10 @@ export const lockBody = {
   required: ['txHash'],
   properties: { txHash: { type: 'string', pattern: '^0x[0-9a-fA-F]{64}$' } },
 } as const
+
+export const nativeExchangeBody = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['code'],
+  properties: { code: { type: 'string', pattern: '^[A-Za-z0-9_-]{32,128}$' } },
+} as const
