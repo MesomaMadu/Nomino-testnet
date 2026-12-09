@@ -200,6 +200,14 @@ create table if not exists app_kv (
   expires_at timestamptz
 );
 create index if not exists app_kv_exp on app_kv (expires_at) where expires_at is not null;
+create table if not exists web_signals (
+  id bigserial primary key,
+  recipient uuid not null,
+  device text,
+  payload jsonb not null,
+  created_at timestamptz not null default now()
+);
+create index if not exists web_signals_rcpt on web_signals (recipient, id);
 `
 
 /** Server and worker both migrate on boot; an advisory lock makes concurrent starts safe. */

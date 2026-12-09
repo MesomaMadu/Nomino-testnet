@@ -13,26 +13,41 @@ type Packet = StatePacket & {
   candidate: RTCIceCandidateInit
   sdp: string
 }
+
+function getDeviceId(): string {
+  const existing = sessionStorage.getItem('nomino:device')
+  if (existing) return existing
+  const next = crypto.randomUUID()
+  sessionStorage.setItem('nomino:device', next)
+  return next
+}
+
 export function useWebCall(identity: string | undefined, onHistory: () => void) {
   const [call, setCall] = useState<WebCall | null>(null)
   const [remote, setRemote] = useState<MediaStream | null>(null)
   const [notice, setNotice] = useState('')
-  const ws = useRef<WebSocket | null>(null),
-    pc = useRef<RTCPeerConnection | null>(null)
-  const local = useRef<MediaStream | null>(null),
-    current = useRef<WebCall | null>(null),
-    pending = useRef<string | null>(null)
-  const activeAt = useRef<number | null>(null),
-    ice = useRef<RTCIceCandidateInit[]>([]),
-    config = useRef<RTCIceServer[] | null>(null)
+  const ws = useRef<WebSocket | null>(null)
+  const mode = useRef<'ws' | 'http' | null>(null)
+  const deviceId = useRef<string>('')
+  const handlePacketRef = useRef<(m: Packet) => Promise<void>>(async () => {})
+  const pc = useRef<RTCPeerConnection | null>(null)
+  const local = useRef<MediaStream | null>(null)
+  const current = useRef<WebCall | null>(null)
+  const pending = useRef<string | null>(null)
+  const activeAt = useRef<number | null>(null)
+  const ice = useRef<RTCIceCandidateInit[]>([])
+  const config = useRef<RTCIceServer[] | null>(null)
   const refresh = useRef(onHistory)
+
   useEffect(() => {
     refresh.current = onHistory
   }, [onHistory])
+
   const commit = useCallback((next: WebCall | null) => {
     current.current = next
     setCall(next)
   }, [])
+
   const releaseMedia = useCallback(() => {
     pending.current = null
     for (const track of local.current?.getTracks() ?? []) track.stop()
@@ -45,15 +60,37 @@ export function useWebCall(identity: string | undefined, onHistory: () => void) 
     ice.current = []
     config.current = null
   }, [])
+
   const clean = useCallback(() => {
     releaseMedia()
     setRemote(null)
   }, [releaseMedia])
-  function send(t: string, callId: string, rest: object = {}) {
-    if (ws.current?.readyState !== WebSocket.OPEN)
-      throw Error('Your calling connection is reconnecting. Try again shortly.')
-    ws.current.send(JSON.stringify({ t, callId, ...rest }))
-  }
+
+  const send = useCallback((t: string, callId: string, rest: object = {}) => {
+    if (mode.current === 'ws' && ws.current?.readyState === WebSocket.OPEN) {
+      ws.current.send(JSON.stringify({ t, callId, ...rest }))
+      return
+    }
+    if (mode.current === 'http') {
+      const dev = deviceId.current || getDeviceId()
+      deviceId.current = dev
+      void api<{ packets?: Packet[] }>('/web/signal/send', {
+        method: 'POST',
+        body: JSON.stringify({ device: dev, message: { t, callId, ...rest } }),
+      })
+        .then(async (res) => {
+          for (const pkt of res.packets ?? []) {
+            await handlePacketRef.current(pkt)
+          }
+        })
+        .catch(() => {
+          setNotice('Could not reach the calling service. Please try again.')
+        })
+      return
+    }
+    throw Error('Connecting to the calling service. Try again shortly.')
+  }, [])
+
   async function microphone(id: string) {
     if (!navigator.mediaDevices?.getUserMedia) throw Error('Microphone access needs a secure browser tab.')
     const stream = await navigator.mediaDevices.getUserMedia(voiceCapture)
@@ -64,221 +101,292 @@ export function useWebCall(identity: string | undefined, onHistory: () => void) 
     stream.getAudioTracks().forEach((t) => (t.enabled = false))
     local.current = stream
   }
+
   useEffect(() => {
     if (!identity) {
+      mode.current = null
       releaseMedia()
       current.current = null
       return
     }
-    let disposed = false,
-      retry: ReturnType<typeof setTimeout>,
-      socket: WebSocket | undefined,
-      failures = 0,
-      everOpened = false
-    async function connect() {
+
+    let disposed = false
+    let retry: ReturnType<typeof setTimeout> | undefined
+    let pollTimer: ReturnType<typeof setTimeout> | undefined
+    let socket: WebSocket | undefined
+    let queue = Promise.resolve()
+    let offer: string | null = null
+    let lastSignalId = 0
+    const dev = getDeviceId()
+    deviceId.current = dev
+
+    function isConnected() {
+      return (mode.current === 'ws' && ws.current?.readyState === WebSocket.OPEN) || mode.current === 'http'
+    }
+
+    function peer(id: string) {
+      if (pc.current) return pc.current
+      const p = new RTCPeerConnection({ iceServers: config.current ?? [] })
+      pc.current = p
+      for (const track of local.current?.getTracks() ?? []) p.addTrack(track, local.current!)
+      p.ontrack = (e) => setRemote(e.streams[0] ?? new MediaStream([e.track]))
+      p.onicecandidate = (e) => {
+        if (e.candidate && isConnected()) send('rtc:ice', id, { candidate: e.candidate.toJSON() })
+      }
+      p.onconnectionstatechange = () => {
+        if (!isConnected() || current.current?.id !== id) return
+        if (p.connectionState === 'connected') send('media:ready', id)
+        if (p.connectionState === 'failed' && current.current.phase === 'active')
+          send('call:end', id, { reason: 'network' })
+      }
+      return p
+    }
+
+    async function answer(id: string, sdp: string) {
+      const p = peer(id)
+      await p.setRemoteDescription({ type: 'offer', sdp })
+      for (const candidate of ice.current.splice(0)) await p.addIceCandidate(candidate)
+      await p.setLocalDescription(await p.createAnswer())
+      send('rtc:answer', id, { sdp: p.localDescription!.sdp })
+    }
+
+    async function handle(m: Packet) {
+      if (disposed) return
+      if (m.t === 'error') {
+        if (m.callId === pending.current && !current.current) {
+          clean()
+        }
+        setNotice(
+          m.code === 'already-in-call'
+            ? 'You already have a call in progress.'
+            : m.code === 'confirm-rate'
+              ? 'Confirm your rate in Account before calling.'
+              : m.code === 'rate-limited'
+                ? 'Too many requests. Try again shortly.'
+                : 'The call request could not be completed.',
+        )
+        return
+      }
+      if (m.t === 'call:answered_elsewhere') {
+        if (current.current?.id === m.callId) {
+          clean()
+          commit(null)
+        }
+        return
+      }
+      if (m.t === 'call:state') {
+        setNotice('')
+        if (current.current?.id !== m.callId) {
+          offer = null
+          activeAt.current = null
+        }
+        const previous = current.current
+        const next: WebCall = {
+          id: m.callId,
+          peer: m.peer,
+          direction: m.direction,
+          phase: m.phase,
+          ratePerSecond: m.ratePerSecond,
+          rateIsDefault: m.rateIsDefault,
+          reason: m.reason,
+          amount: '0',
+          seconds: Math.floor(m.elapsedMs / 1000),
+          createdAt: Date.now() - m.ageMs,
+          muted: previous?.id === m.callId && previous.muted,
+        }
+        commit(next)
+        if (m.phase === 'connecting' && previous?.phase !== 'connecting') {
+          send('rtc:config', m.callId)
+        }
+        if (m.phase === 'active') {
+          activeAt.current = Date.now() - m.elapsedMs
+          local.current?.getAudioTracks().forEach((t) => (t.enabled = !next.muted))
+        }
+        if (m.phase === 'ended') {
+          clean()
+          refresh.current()
+        }
+        return
+      }
+      if (m.callId !== current.current?.id || current.current.phase === 'ended') return
+      if (m.t === 'rtc:config') {
+        config.current = m.iceServers
+        if (current.current.direction === 'outgoing') {
+          const p = peer(m.callId)
+          await p.setLocalDescription(await p.createOffer())
+          send('rtc:offer', m.callId, { sdp: p.localDescription!.sdp })
+        } else if (offer) {
+          await answer(m.callId, offer)
+          offer = null
+        }
+      } else if (m.t === 'rtc:offer') {
+        if (config.current) await answer(m.callId, m.sdp)
+        else offer = m.sdp
+      } else if (m.t === 'rtc:answer') {
+        const p = peer(m.callId)
+        await p.setRemoteDescription({ type: 'answer', sdp: m.sdp })
+        for (const candidate of ice.current.splice(0)) await p.addIceCandidate(candidate)
+      } else if (m.t === 'rtc:ice') {
+        if (pc.current?.remoteDescription) await pc.current.addIceCandidate(m.candidate)
+        else ice.current.push(m.candidate)
+      }
+    }
+
+    function enqueuePacket(pkt: Packet) {
+      queue = queue
+        .then(() => handle(pkt))
+        .catch(() => {
+          setNotice('The audio connection could not be established.')
+          if (current.current?.phase === 'active') send('call:end', current.current.id, { reason: 'network' })
+        })
+      return queue
+    }
+
+    handlePacketRef.current = enqueuePacket
+
+    function startHttpSignaling() {
+      if (disposed || mode.current === 'http') return
+      mode.current = 'http'
+      ws.current = null
+      setNotice('')
+
+      async function poll() {
+        if (disposed || mode.current !== 'http') return
+        try {
+          const res = await api<{ lastId: number; packets: Packet[] }>(
+            `/web/signal/poll?device=${encodeURIComponent(dev)}&after=${lastSignalId}`,
+          )
+          if (disposed) return
+          if (typeof res.lastId === 'number' && res.lastId > lastSignalId) {
+            lastSignalId = res.lastId
+          }
+          for (const pkt of res.packets ?? []) {
+            await enqueuePacket(pkt)
+          }
+        } catch {
+          // Transient poll hiccup — retry on next interval silently.
+        }
+        if (disposed || mode.current !== 'http') return
+        const phase = current.current?.phase
+        const fast = phase === 'calling' || phase === 'ringing' || phase === 'connecting'
+        pollTimer = setTimeout(poll, fast ? 650 : phase === 'active' ? 1500 : 2500)
+      }
+
+      void poll()
+    }
+
+    const preferHttp = /\.vercel\.app$/i.test(location.hostname)
+
+    async function connectWs() {
+      if (preferHttp) {
+        startHttpSignaling()
+        return
+      }
       try {
-        const device = sessionStorage.getItem('nomino:device') ?? crypto.randomUUID()
-        sessionStorage.setItem('nomino:device', device)
         const { ticket } = await api<{ ticket: string }>('/web/ticket', {
           method: 'POST',
-          body: JSON.stringify({ device }),
+          body: JSON.stringify({ device: dev }),
         })
         if (disposed) return
         const s = new WebSocket(
           (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/api/ws',
           ['ticket.' + ticket],
         )
+        let opened = false
         socket = s
         ws.current = s
-        let queue = Promise.resolve()
         s.onopen = () => {
-          everOpened = true
-          failures = 0
+          opened = true
+          mode.current = 'ws'
           setNotice('')
         }
-        function peer(id: string) {
-          if (pc.current) return pc.current
-          const p = new RTCPeerConnection({ iceServers: config.current ?? [] })
-          pc.current = p
-          for (const track of local.current?.getTracks() ?? []) p.addTrack(track, local.current!)
-          p.ontrack = (e) => setRemote(e.streams[0] ?? new MediaStream([e.track]))
-          p.onicecandidate = (e) => {
-            if (e.candidate && s.readyState === 1) send('rtc:ice', id, { candidate: e.candidate.toJSON() })
-          }
-          p.onconnectionstatechange = () => {
-            if (s.readyState !== 1 || current.current?.id !== id) return
-            if (p.connectionState === 'connected') send('media:ready', id)
-            if (p.connectionState === 'failed' && current.current.phase === 'active')
-              send('call:end', id, { reason: 'network' })
-          }
-          return p
-        }
-        let offer: string | null = null
-        async function answer(id: string, sdp: string) {
-          const p = peer(id)
-          await p.setRemoteDescription({ type: 'offer', sdp })
-          for (const candidate of ice.current.splice(0)) await p.addIceCandidate(candidate)
-          await p.setLocalDescription(await p.createAnswer())
-          send('rtc:answer', id, { sdp: p.localDescription!.sdp })
-        }
-        async function handle(m: Packet) {
-          if (disposed || s !== ws.current) return
-          if (m.t === 'error') {
-            if (m.callId === pending.current && !current.current) {
-              clean()
-            }
-            setNotice(
-              m.code === 'already-in-call'
-                ? 'You already have a call in progress.'
-                : m.code === 'confirm-rate'
-                  ? 'Confirm your rate in Profile before calling.'
-                  : m.code === 'rate-limited'
-                    ? 'Too many requests. Try again shortly.'
-                    : 'The call request could not be completed.',
-            )
-            return
-          }
-          if (m.t === 'call:answered_elsewhere') {
-            if (current.current?.id === m.callId) {
-              clean()
-              commit(null)
-            }
-            return
-          }
-          if (m.t === 'call:state') {
-            setNotice('')
-            if (current.current?.id !== m.callId) {
-              offer = null
-              activeAt.current = null
-            }
-            const previous = current.current
-            const next = {
-              id: m.callId,
-              peer: m.peer,
-              direction: m.direction,
-              phase: m.phase,
-              ratePerSecond: m.ratePerSecond,
-              rateIsDefault: m.rateIsDefault,
-              reason: m.reason,
-              amount: '0',
-              seconds: Math.floor(m.elapsedMs / 1000),
-              createdAt: Date.now() - m.ageMs,
-              muted: previous?.id === m.callId && previous.muted,
-            }
-            commit(next)
-            if (m.phase === 'connecting' && m.ratePerSecond === '0') send('rtc:config', m.callId)
-            if (m.phase === 'active') {
-              activeAt.current = Date.now() - m.elapsedMs
-              local.current?.getAudioTracks().forEach((t) => (t.enabled = !next.muted))
-            }
-            if (m.phase === 'ended') {
-              clean()
-              refresh.current()
-            }
-            return
-          }
-          if (m.callId !== current.current?.id || current.current.phase === 'ended') return
-          if (m.t === 'rtc:config') {
-            config.current = m.iceServers
-            if (current.current.direction === 'outgoing') {
-              const p = peer(m.callId)
-              await p.setLocalDescription(await p.createOffer())
-              send('rtc:offer', m.callId, { sdp: p.localDescription!.sdp })
-            } else if (offer) {
-              await answer(m.callId, offer)
-              offer = null
-            }
-          } else if (m.t === 'rtc:offer') {
-            if (config.current) await answer(m.callId, m.sdp)
-            else offer = m.sdp
-          } else if (m.t === 'rtc:answer') {
-            const p = peer(m.callId)
-            await p.setRemoteDescription({ type: 'answer', sdp: m.sdp })
-            for (const candidate of ice.current.splice(0)) await p.addIceCandidate(candidate)
-          } else if (m.t === 'rtc:ice') {
-            if (pc.current?.remoteDescription) await pc.current.addIceCandidate(m.candidate)
-            else ice.current.push(m.candidate)
-          }
-        }
         s.onmessage = (e) => {
-          queue = queue
-            .then(() => handle(JSON.parse(e.data)))
-            .catch(() => {
-              setNotice('The audio connection could not be established.')
-              if (current.current?.phase === 'active')
-                send('call:end', current.current.id, { reason: 'network' })
-            })
+          void enqueuePacket(JSON.parse(e.data) as Packet)
         }
         s.onclose = () => {
           if (disposed) return
+          if (!opened) {
+            // Serverless deployment without WebSockets — switch immediately to HTTP signaling.
+            startHttpSignaling()
+            return
+          }
           clean()
           commit(null)
-          failures++
-          if (!everOpened && failures >= 3) {
-            // Deployed on HTTP-only serverless edge without a WebSocket signaling host yet.
-            setNotice('')
-            return
-          }
-          setNotice(everOpened ? 'Reconnecting to Nomino…' : '')
-          const delay = Math.min(30_000, CALL.DELIVERY_ACK_MS * Math.pow(2, Math.min(failures - 1, 3)))
-          retry = setTimeout(connect, delay)
+          mode.current = null
+          setNotice('Reconnecting to Nomino…')
+          retry = setTimeout(connectWs, CALL.DELIVERY_ACK_MS)
         }
       } catch {
-        if (!disposed) {
-          failures++
-          if (!everOpened && failures >= 3) {
-            setNotice('')
-            return
-          }
-          setNotice(everOpened ? 'Calling service is reconnecting…' : '')
-          const delay = Math.min(30_000, CALL.DELIVERY_ACK_MS * Math.pow(2, Math.min(failures - 1, 3)))
-          retry = setTimeout(connect, delay)
-        }
+        if (!disposed) startHttpSignaling()
       }
     }
-    void connect()
+
+    void connectWs()
+
     const timer = setInterval(() => {
       const c = current.current
-      if (c?.phase === 'active' && activeAt.current)
-        commit({ ...c, seconds: Math.max(0, Math.floor((Date.now() - activeAt.current) / 1000)) })
+      if (c?.phase === 'active' && activeAt.current) {
+        const secs = Math.max(0, Math.floor((Date.now() - activeAt.current) / 1000))
+        const rate = BigInt(c.ratePerSecond ?? '0')
+        const owed = rate > 0n ? String(rate * BigInt(secs)) : '0'
+        commit({ ...c, seconds: secs, amount: owed })
+      }
     }, 1000)
+
     return () => {
       disposed = true
       clearTimeout(retry)
+      clearTimeout(pollTimer)
       clearInterval(timer)
       socket?.close()
       ws.current = null
+      mode.current = null
       current.current = null
       releaseMedia()
     }
-  }, [identity, clean, commit, releaseMedia])
+  }, [identity, clean, commit, releaseMedia, send])
+
   const activeCallId = call?.phase === 'active' ? call.id : null
   useEffect(() => {
     if (!activeCallId) return
     let stopped = false
     async function sample() {
       const stats = await pc.current?.getStats()
-      if (!stats || stopped || ws.current?.readyState !== WebSocket.OPEN) return
+      if (!stats || stopped) return
+      if (mode.current !== 'http' && ws.current?.readyState !== WebSocket.OPEN) return
       const records = Array.from(stats.values())
-      const transport = records.find(r => r.type === 'transport' && r.selectedCandidatePairId)
-      const pair = transport ? stats.get(transport.selectedCandidatePairId) : records.find(r => r.type === 'candidate-pair' && r.nominated && r.state === 'succeeded')
+      const transport = records.find((r) => r.type === 'transport' && r.selectedCandidatePairId)
+      const pair = transport
+        ? stats.get(transport.selectedCandidatePairId)
+        : records.find((r) => r.type === 'candidate-pair' && r.nominated && r.state === 'succeeded')
       if (!pair) return
-      const relay = [pair.remoteCandidateId,pair.localCandidateId].some(id => stats.get(id)?.candidateType === 'relay')
-      const audio = records.find(r => r.type === 'inbound-rtp' && r.kind === 'audio')
-      send('rtc:stats',activeCallId!,{relay,sent:pair.bytesSent??0,received:pair.bytesReceived??0,
-        rttMs:typeof pair.currentRoundTripTime==='number'?pair.currentRoundTripTime*1000:null,
-        jitterMs:typeof audio?.jitter==='number'?audio.jitter*1000:null,
+      const relay = [pair.remoteCandidateId, pair.localCandidateId].some(
+        (id) => stats.get(id)?.candidateType === 'relay',
+      )
+      const audio = records.find((r) => r.type === 'inbound-rtp' && r.kind === 'audio')
+      send('rtc:stats', activeCallId!, {
+        relay,
+        sent: pair.bytesSent ?? 0,
+        received: pair.bytesReceived ?? 0,
+        rttMs: typeof pair.currentRoundTripTime === 'number' ? pair.currentRoundTripTime * 1000 : null,
+        jitterMs: typeof audio?.jitter === 'number' ? audio.jitter * 1000 : null,
         packetsLost: audio?.packetsLost,
         packetsReceived: audio?.packetsReceived,
         concealedSamples: audio?.concealedSamples,
         totalSamplesReceived: audio?.totalSamplesReceived,
       })
     }
-    const measure = () => { void sample().catch(() => {}) }
+    const measure = () => {
+      void sample().catch(() => {})
+    }
     measure()
     const interval = setInterval(measure, CALL.HEARTBEAT_MS)
-    return () => { stopped=true;clearInterval(interval) }
-  }, [activeCallId])
+    return () => {
+      stopped = true
+      clearInterval(interval)
+    }
+  }, [activeCallId, send])
+
   return {
     call: identity ? call : null,
     remote: identity ? remote : null,
@@ -288,7 +396,8 @@ export function useWebCall(identity: string | undefined, onHistory: () => void) 
       if (!target) throw Error('Check the Nomino ID or handle.')
       if (pending.current || (current.current && current.current.phase !== 'ended'))
         throw Error('Finish your current call first.')
-      if (ws.current?.readyState !== 1) throw Error('Connecting to the calling service. Try again shortly.')
+      if (mode.current !== 'http' && ws.current?.readyState !== WebSocket.OPEN)
+        throw Error('Connecting to the calling service. Try again shortly.')
       const id = crypto.randomUUID()
       commit(null)
       pending.current = id
@@ -323,8 +432,9 @@ export function useWebCall(identity: string | undefined, onHistory: () => void) 
         send(c.direction === 'outgoing' ? 'call:cancel' : 'call:decline', c.id)
       else if (c.phase === 'active') send('call:end', c.id, { reason: 'completed' })
       else if (c.phase === 'connecting') {
+        send('call:end', c.id, { reason: 'network' })
         clean()
-        ws.current?.close()
+        if (mode.current === 'ws') ws.current?.close()
       }
     },
     onDismiss() {

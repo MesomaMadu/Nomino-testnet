@@ -8,6 +8,7 @@ import { config } from '../config.ts'
 import { db, rateLimited } from '../db/index.ts'
 import { parseCookies } from '../http/routes.ts'
 import { usernameProblem } from '../ledger/users.ts'
+import { registerHttpSignaling } from './http-signaling.ts'
 import { ensureIdentity } from './identity.ts'
 
 export const profileSelect = 'id,nomino_id,handle,display_name,rate_per_second,rate_confirmed,address'
@@ -32,10 +33,11 @@ export async function registerWeb(app: FastifyInstance) {
   async function signed(req: FastifyRequest, _reply: FastifyReply) {
     const session = await getSession(parseCookies(req.headers.cookie)[config.cookieName])
     if (!session) throw Object.assign(Error('unauthorized'), { statusCode: 401 })
-    if (await rateLimited('web', session.userId, 120, 60))
+    if (await rateLimited('web', session.userId, 240, 60))
       throw Object.assign(Error('rate-limited'), { statusCode: 429 })
     req.session = session
   }
+  registerHttpSignaling(app, signed)
   app.post('/web/ticket', { preHandler: signed }, async (req, reply) => {
     const result = z.object({ device: z.uuid() }).strict().safeParse(req.body)
     if (!result.success) return reply.code(400).send({ error: 'invalid-device' })
