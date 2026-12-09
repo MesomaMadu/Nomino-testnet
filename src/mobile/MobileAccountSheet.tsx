@@ -1,10 +1,9 @@
 import { useState } from 'react'
-import { BatteryCharging, Camera, Check, Copy, Mic, QrCode, Share2 } from 'lucide-react'
+import { BatteryCharging, Camera, Check, Copy, QrCode, Share2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { CALL } from '@shared/config/call'
 import { dialTarget, formatId } from '@shared/nomino-id'
 import { ProfilePhotoModal, useProfilePhoto } from '@/components/ProfilePhotoModal'
-import { useDeviceTest } from '@/hooks/useDeviceTest'
 import { buildShareLink } from '@/lib/share'
 import { BG, Icon, IconButton, OutlineButton, Pill, PrimaryButton, Screen } from '@/ui/kit'
 import { labelTarget, minuteRate } from '@/web/workspace-format'
@@ -41,7 +40,6 @@ export function MobileAccountSheet({
       return false
     }
   })
-  const device = useDeviceTest()
   const { photo } = useProfilePhoto(account.handle ?? account.nominoId)
   const initials = (account.handle ?? account.nominoId).replace(/^@/, '').slice(0, 2).toUpperCase() || 'NM'
 
@@ -259,29 +257,6 @@ export function MobileAccountSheet({
                   </button>
                 </li>
               ))}
-            </ul>
-          )}
-        </section>
-
-        <section className="rounded-card bg-white p-5">
-          <div className="flex items-center gap-2">
-            <Mic size={18} />
-            <h2 className="text-[16px] font-semibold">Microphone &amp; network check</h2>
-          </div>
-          <p className="mt-1 text-[13px] text-mute">Verify microphone permission and WebRTC connectivity on this phone.</p>
-          <div className="mt-3">
-            <OutlineButton onClick={device.run} disabled={device.running}>
-              {device.running ? 'Testing…' : 'Run audio check'}
-            </OutlineButton>
-          </div>
-          {device.result && (
-            <ul className="mt-3 space-y-1.5 text-sm">
-              <li className={device.result.mic ? 'text-good' : 'text-bad'}>
-                {device.result.mic ? 'Microphone works.' : 'Microphone permission was blocked.'}
-              </li>
-              <li className={device.result.stun ? 'text-good' : 'text-bad'}>
-                {device.result.stun ? 'Network route found.' : 'No direct public route found (relay will be used in call).'}
-              </li>
             </ul>
           )}
         </section>

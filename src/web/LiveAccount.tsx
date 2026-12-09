@@ -1,12 +1,11 @@
 import { useState } from 'react'
 import { toast } from 'sonner'
-import { Check, LogOut, Mic } from 'lucide-react'
+import { Check, LogOut } from 'lucide-react'
 import { CALL } from '@shared/config/call'
 import { dialTarget } from '@shared/nomino-id'
-import { useDeviceTest } from '@/hooks/useDeviceTest'
 import { NotificationsPanel } from './AccountPanels'
 import { perform } from './LiveCalls'
-import { Card, Check1, DeviceLine, Ring } from './pages/Account'
+import { Card, Check1, Ring } from './pages/Account'
 import type { Account, WorkspaceProps } from './workspace-types'
 import { labelTarget, minuteRate } from './workspace-format'
 
@@ -16,10 +15,9 @@ export function LiveAccount({ account, ...actions }: WorkspaceProps & { account:
   const [rate, setRate] = useState(initial)
   const [contact, setContact] = useState('')
   const [busy, setBusy] = useState(false)
-  const device = useDeviceTest()
   const validRate = /^\d{1,12}$/.test(rate) && BigInt(rate) >= CALL.MIN_RATE_PER_SECOND && BigInt(rate) <= CALL.MAX_RATE_PER_SECOND
   const saved = account.rateConfirmed && rate === initial
-  const steps = [!!account.handle, !!account.address, !!account.rateConfirmed, !!device.result?.mic]
+  const steps = [!!account.handle, !!account.address, !!account.rateConfirmed]
   async function save(action: () => unknown, success: string) {
     setBusy(true)
     try { await action(); toast.success(success) }
@@ -37,11 +35,7 @@ export function LiveAccount({ account, ...actions }: WorkspaceProps & { account:
     </Card>
     <Card title="Get ready" subtitle="Set up your account for test calls.">
       <Ring done={steps.filter(Boolean).length} total={steps.length} />
-      <ul className="mt-3 divide-y divide-hair">{['Choose a username','Link your wallet','Confirm your incoming rate','Test your microphone'].map((label,i) => <Check1 key={label} done={steps[i]}>{label}</Check1>)}</ul>
-    </Card>
-    <Card title="Test your setup" subtitle="Check your microphone and network connection." icon={<Mic size={20} />}>
-      <button className={button} onClick={device.run} disabled={device.running}>{device.running ? 'Testing…' : 'Run test'}</button>
-      {device.result && <ul className="mt-4 space-y-2"><DeviceLine ok={device.result.mic} good="Microphone works." bad="Microphone access was blocked." /><DeviceLine ok={device.result.stun} good="Network route found." bad="No public route found." />{device.result.turnConfigured && <DeviceLine ok={device.result.relay} good="Relay reachable." bad="Relay unreachable." />}</ul>}
+      <ul className="mt-3 divide-y divide-hair">{['Choose a username','Link your wallet','Confirm your incoming rate'].map((label,i) => <Check1 key={label} done={steps[i]}>{label}</Check1>)}</ul>
     </Card>
     <Card title="Contacts" subtitle="People you add can call you for free.">
       <form onSubmit={e => {e.preventDefault(); const target = dialTarget(contact); if (target) void save(async () => {await actions.onAddContact?.(target);setContact('')},'Contact saved.')}}>
