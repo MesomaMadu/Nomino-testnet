@@ -58,6 +58,7 @@ function Client() {
     queryKey: ['contacts', did],
     enabled,
     queryFn: () => api<Contact[]>('/web/contacts'),
+    refetchInterval: 12_000,
   })
   const wallet = account.data?.address as Address | undefined
   const balance = useQuery({

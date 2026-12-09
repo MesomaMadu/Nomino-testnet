@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { Camera, Image as ImageIcon, Trash2, X } from 'lucide-react'
 import { toast } from 'sonner'
+import { api } from '@/lib/api'
 import { SILK } from '@/ui/motion'
 
 const AVATAR_EVENT = 'nomino:profile-photo-updated'
@@ -11,9 +12,9 @@ function storageKey(handle: string) {
   return `nomino:profile-photo:${clean}`
 }
 
-export function useProfilePhoto(handle: string) {
+export function useProfilePhoto(handle: string, serverUrl?: string | null) {
   const key = storageKey(handle)
-  const [photo, setPhoto] = useState<string | null>(() => {
+  const [localPhoto, setLocalPhoto] = useState<string | null>(() => {
     try {
       return localStorage.getItem(key)
     } catch {
@@ -22,14 +23,22 @@ export function useProfilePhoto(handle: string) {
   })
 
   useEffect(() => {
+    if (!serverUrl) return
+    try {
+      if (!localStorage.getItem(key)) localStorage.setItem(key, serverUrl)
+    } catch {
+      // Ignore storage errors
+    }
+  }, [key, serverUrl])
+
+  useEffect(() => {
     function sync() {
       try {
-        setPhoto(localStorage.getItem(key))
+        setLocalPhoto(localStorage.getItem(key))
       } catch {
-        setPhoto(null)
+        setLocalPhoto(null)
       }
     }
-    sync()
     window.addEventListener(AVATAR_EVENT, sync)
     window.addEventListener('storage', sync)
     return () => {
@@ -38,15 +47,23 @@ export function useProfilePhoto(handle: string) {
     }
   }, [key])
 
+  const photo = localPhoto ?? serverUrl ?? null
+
   function savePhoto(dataUrl: string | null) {
     try {
       if (dataUrl) localStorage.setItem(key, dataUrl)
       else localStorage.removeItem(key)
-      setPhoto(dataUrl)
+      setLocalPhoto(dataUrl)
       window.dispatchEvent(new Event(AVATAR_EVENT))
     } catch {
       toast.error('Could not save profile photo in browser storage.')
     }
+    void api('/web/avatar', {
+      method: 'PUT',
+      body: JSON.stringify({ avatarUrl: dataUrl }),
+    }).catch(() => {
+      // Offline / unauthenticated preview — local cache still holds it.
+    })
   }
 
   return { photo, savePhoto }

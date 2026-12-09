@@ -18,7 +18,7 @@ import type { CallFilter, WebCallRow, WebPage } from './types'
 const faucet = 'https://faucet.circle.com'
 function rowFor(call: Recent): WebCallRow {
   const tx = safeTxUrl(call.txUrl)
-  return { id:call.id, name:labelTarget(call.peer), handle:call.peer,
+  return { id:call.id, name:call.peerDisplayName || labelTarget(call.peer), handle:call.peer, avatarUrl:call.peerAvatarUrl ?? null,
     when:new Date(call.at).toLocaleString(),duration:duration(call.seconds),amount:amount(call.amount ?? '0'),
     tone:Number(call.amount) > 0 ? (call.direction === 'incoming' ? 'earn' : 'pay') : 'none',
     kind:call.reason === 'completed' || call.seconds ? call.direction : 'missed',
@@ -47,12 +47,12 @@ export function LiveDashboard(props: WorkspaceProps & { account: Account; page: 
   const table = {rows,onCall:openCall,reclaimBusy:false,onReclaim:()=>{}}
   const network = arcTestnet.name
   return <>
-    <Frame page={page} onPage={navigate} handle={account.handle ?? ''} alerts={setup ? [{id:'profile',tone:'info',title:'Confirm your call rate',body:'Open Account to enable test calls.',page:'account'}] : []}
+    <Frame page={page} onPage={navigate} handle={account.handle ?? ''} avatarUrl={account.avatarUrl} alerts={setup ? [{id:'profile',tone:'info',title:'Confirm your call rate',body:'Open Account to enable test calls.',page:'account'}] : []}
       onNewCall={()=>openCall()} newCallDisabled={!!props.call && props.call.phase !== 'ended'} onSearch={q=>{setQuery(q);setFilter('all');navigate('calls')}} onSignOut={()=>void perform(props.onSignOut)}>
       {props.notice && <p role="status" className="mb-3 rounded-2xl bg-canvas p-3 text-sm">{props.notice}</p>}
       {page==='overview' && <Overview {...table} balance={balance} network={network} series={series} escrow={0} spentToday={sum(todayCalls,'outgoing')} earnedToday={sum(todayCalls,'incoming')}
         callsToday={{spent:todayCalls.filter(c=>c.direction==='outgoing').length,earned:todayCalls.filter(c=>c.direction==='incoming').length}}
-        contacts={contacts.map(c=>({name:c.displayName || labelTarget(c.nominoId),sub:c.handle ? '@'+c.handle : 'Contact',handle:c.nominoId}))}
+        contacts={contacts.map(c=>({name:c.displayName || labelTarget(c.nominoId),sub:c.handle ? '@'+c.handle : 'Contact',handle:c.nominoId,avatarUrl:c.avatarUrl ?? null,online:Boolean(c.online)}))}
         handle={account.handle ?? ''} nominoId={formatId(account.nominoId)}
         rateLabel={account.ratePerSecond ? `Rate · $${(Number(account.ratePerSecond) * 60 / 1e6).toFixed(5)}/min` : 'Default rate · $0.00006/min'}
         setup={setup} onPage={navigate} faucetUrl={faucet}/>}

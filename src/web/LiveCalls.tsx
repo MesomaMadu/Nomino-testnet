@@ -3,12 +3,13 @@ import { AnimatePresence, motion } from 'framer-motion'
 import { Lock, Phone, ShieldCheck, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { dialTarget, formatId } from '@shared/nomino-id'
+import { api } from '@/lib/api'
 import { ESCROW_ADDRESS } from '@/lib/escrow'
 import { Avatar } from '@/ui/kit'
 import { EASE } from '@/ui/motion'
 import { CallDock } from './CallDock'
 import { amount, duration, labelTarget, minuteRate } from './workspace-format'
-import type { WebCall, WorkspaceProps } from './workspace-types'
+import type { UserLookup, WebCall, WorkspaceProps } from './workspace-types'
 import { CallPanel } from './CallPanel'
 
 export async function perform(action?: () => unknown, success?: string) {
@@ -24,6 +25,7 @@ export function LiveCallDialog({ initial, onClose, actions }: { initial: string;
   const [relayOnly, setRelayOnly] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [lookupRecord, setLookupRecord] = useState<{ target: string; data: UserLookup | null } | null>(null)
 
   const trimmed = value.trim()
   // Accept "@handle", plain "handle" (since the input displays a leading @), or a 12-character Nomino ID
@@ -31,6 +33,33 @@ export function LiveCallDialog({ initial, onClose, actions }: { initial: string;
     dialTarget(trimmed) ??
     (/^[a-z0-9_]{3,20}$/i.test(trimmed) ? dialTarget(`@${trimmed}`) : null)
   const escrowConfigured = Boolean(ESCROW_ADDRESS)
+
+  useEffect(() => {
+    if (!target) return
+    let cancelled = false
+    const timer = setTimeout(() => {
+      void api<UserLookup>(`/web/lookup/${encodeURIComponent(target)}`)
+        .then((res) => {
+          if (!cancelled) setLookupRecord({ target, data: res })
+        })
+        .catch(() => {
+          if (!cancelled) setLookupRecord({ target, data: null })
+        })
+    }, 260)
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+    }
+  }, [target])
+
+  const lookup = target && lookupRecord?.target === target ? lookupRecord.data : null
+  const lookupState: 'idle' | 'loading' | 'done' = !target
+    ? 'idle'
+    : lookupRecord?.target === target
+      ? lookupRecord.data !== null
+        ? 'done'
+        : 'idle'
+      : 'loading'
 
   const matchedContact = useMemo(() => {
     if (!target) return null
@@ -44,23 +73,38 @@ export function LiveCallDialog({ initial, onClose, actions }: { initial: string;
     )
   }, [actions.contacts, target, trimmed])
 
-  const displayPeer = matchedContact
-    ? matchedContact.handle
-      ? `@${matchedContact.handle}`
-      : matchedContact.displayName || formatId(matchedContact.nominoId)
-    : target
-      ? labelTarget(target)
-      : ''
+  const notAvailable = lookupState === 'done' && lookup !== null && !lookup.exists
+  const isSelf = lookupState === 'done' && Boolean(lookup?.isSelf)
+  const peerAvatarUrl = lookup?.avatarUrl ?? matchedContact?.avatarUrl ?? null
 
-  const isFreeContact = Boolean(matchedContact)
-  const ratePerMin = isFreeContact ? '0.0000' : '0.00006'
-  const ratePerSec = isFreeContact ? '0.0000' : '0.000001'
+  const displayPeer = lookup?.exists
+    ? lookup.displayName || (lookup.handle ? `@${lookup.handle}` : formatId(lookup.nominoId ?? target ?? ''))
+    : matchedContact
+      ? matchedContact.handle
+        ? `@${matchedContact.handle}`
+        : matchedContact.displayName || formatId(matchedContact.nominoId)
+      : target
+        ? labelTarget(target)
+        : ''
+
+  const isFreeContact = Boolean(lookup?.isContact || matchedContact)
+  const ratePerSec = isFreeContact
+    ? '0.0000'
+    : lookup?.ratePerSecond
+      ? (Number(lookup.ratePerSecond) / 1e6).toFixed(6)
+      : '0.000001'
+  const ratePerMin = isFreeContact
+    ? '0.0000'
+    : lookup?.ratePerSecond
+      ? ((Number(lookup.ratePerSecond) * 60) / 1e6).toFixed(5)
+      : '0.00006'
+  const canDial = Boolean(target && !busy && !notAvailable && !isSelf && lookupState !== 'loading')
 
   async function submit() {
-    if (!target || busy) return
+    if (!target || !canDial) return
     setBusy(true)
     try {
-      await actions.onCall?.(target)
+      await actions.onCall?.(lookup?.nominoId ?? target)
       onClose()
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Call could not start.')
@@ -136,7 +180,7 @@ export function LiveCallDialog({ initial, onClose, actions }: { initial: string;
               autoFocus
               id="dial"
               className={`${input} pl-9`}
-              placeholder="handle or Nomino ID"
+              placeholder="Search for ID or @"
               value={value}
               onChange={(e) => {
                 setValue(e.target.value)
@@ -149,7 +193,7 @@ export function LiveCallDialog({ initial, onClose, actions }: { initial: string;
           </div>
 
           {value && !target && (
-            <p className="mt-2 text-[13px] text-mute">Enter a valid @handle or a complete 12-character Nomino ID.</p>
+            <p className="mt-2 text-[13px] text-mute">Enter a valid @handle or a 12-digit Nomino ID.</p>
           )}
 
           <AnimatePresence initial={false}>
@@ -162,22 +206,48 @@ export function LiveCallDialog({ initial, onClose, actions }: { initial: string;
                 transition={{ duration: 0.24, ease: EASE }}
                 className="overflow-hidden"
               >
-                <div className="mt-3.5 flex items-center justify-between rounded-2xl bg-canvas px-4 py-3.5">
-                  <div className="flex min-w-0 items-center gap-3">
-                    <Avatar name={displayPeer} size={42} />
-                    <div className="min-w-0">
-                      <div className="truncate text-[15px] font-semibold text-ink">{displayPeer}</div>
-                      <div className="text-[13px] font-medium text-brand">
-                        {isFreeContact ? 'Saved contact · Taking calls' : 'Taking calls'}
-                      </div>
+                {lookupState === 'loading' ? (
+                  <div className="mt-3.5 flex items-center gap-3 rounded-2xl bg-canvas px-4 py-3.5 text-[13px] font-medium text-mute">
+                    <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-brand border-t-transparent" />
+                    Checking Nomino directory…
+                  </div>
+                ) : notAvailable ? (
+                  <div className="mt-3.5 rounded-2xl border border-[#f5c2c7] bg-badSoft px-4 py-3.5">
+                    <div className="text-[14px] font-semibold text-bad">User not available</div>
+                    <div className="mt-0.5 text-[12px] text-bad/85">
+                      No Nomino account matches {labelTarget(target)}. Check the spelling and try again.
                     </div>
                   </div>
-                  <div className="shrink-0 text-right text-[12px] text-mute">
-                    <span className="text-[15px] font-semibold tabular-nums text-ink">{ratePerMin}</span>
-                    <br />
-                    USDC / min
+                ) : isSelf ? (
+                  <div className="mt-3.5 rounded-2xl bg-canvas px-4 py-3.5 text-[13px] font-medium text-mute">
+                    That is your own Nomino account.
                   </div>
-                </div>
+                ) : (
+                  <div className="mt-3.5 flex items-center justify-between rounded-2xl bg-canvas px-4 py-3.5">
+                    <div className="flex min-w-0 items-center gap-3">
+                      <div className="relative">
+                        <Avatar name={displayPeer} src={peerAvatarUrl} size={42} />
+                        <span
+                          className={`absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-canvas ${
+                            lookup?.online ? 'bg-mint' : 'bg-[#cbd5e1]'
+                          }`}
+                        />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="truncate text-[15px] font-semibold text-ink">{displayPeer}</div>
+                        <div className="text-[13px] font-medium text-brand">
+                          {lookup?.online ? 'Online now' : 'Offline'} ·{' '}
+                          {isFreeContact ? 'Saved contact' : 'Per-second USDC'}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="shrink-0 text-right text-[12px] text-mute">
+                      <span className="text-[15px] font-semibold tabular-nums text-ink">{ratePerMin}</span>
+                      <br />
+                      USDC / min
+                    </div>
+                  </div>
+                )}
               </motion.div>
             )}
           </AnimatePresence>
@@ -255,21 +325,23 @@ export function LiveCallDialog({ initial, onClose, actions }: { initial: string;
 
           <motion.button
             type="submit"
-            disabled={!target || busy}
-            whileHover={target && !busy ? { scale: 1.01 } : undefined}
-            whileTap={target && !busy ? { scale: 0.98 } : undefined}
+            disabled={!canDial}
+            whileHover={canDial ? { scale: 1.01 } : undefined}
+            whileTap={canDial ? { scale: 0.98 } : undefined}
             className="mt-5 flex h-14 w-full items-center justify-center gap-2.5 rounded-full bg-ink text-[15px] font-semibold text-white transition-colors hover:bg-inkHover disabled:cursor-not-allowed disabled:opacity-45"
           >
             <Phone size={18} />
             {busy
               ? 'Calling…'
-              : isFreeContact || !escrowConfigured
-                ? displayPeer
-                  ? `Call ${displayPeer}`
-                  : 'Enter a handle or ID to call'
-                : budget
-                  ? `Lock ${budget} USDC & call`
-                  : 'Start call'}
+              : notAvailable
+                ? 'User not available'
+                : isFreeContact || !escrowConfigured
+                  ? displayPeer
+                    ? `Call ${displayPeer}`
+                    : 'Enter a handle or ID to call'
+                  : budget
+                    ? `Lock ${budget} USDC & call`
+                    : 'Start call'}
           </motion.button>
         </form>
 
@@ -383,7 +455,8 @@ export function LiveCallDock({ call, actions }: { call: WebCall; actions: Worksp
                 : call.phase === 'connecting'
                   ? 'Connecting securely…'
                   : 'Calling…',
-        peer: labelTarget(call.peer),
+        peer: call.peerDisplayName || labelTarget(call.peer),
+        peerAvatarUrl: call.peerAvatarUrl ?? null,
         clock: duration(call.seconds),
         showClock: call.phase === 'active',
         step:

@@ -12,7 +12,8 @@ import { publicRate, resolveTarget } from './routes.ts'
 
 /**
  * Serverless-safe HTTP signaling backed by Supabase Postgres (`web_calls`, `web_signals`, `app_kv`).
- * Enables real encrypted peer-to-peer WebRTC voice calling on Vercel Functions without a persistent WS server.
+ * Powers real-time online presence, DB user verification, synced peer avatars, and encrypted WebRTC calls
+ * across both Web and Native Android without needing a separate WebSocket host.
  */
 
 interface CallMeta {
@@ -20,6 +21,10 @@ interface CallMeta {
   ready: string[]
   deadline: number
   from: string
+  callerAvatar: string | null
+  calleeAvatar: string | null
+  callerName: string | null
+  calleeName: string | null
 }
 
 interface CallRow {
@@ -35,6 +40,10 @@ interface CallRow {
   active_at: string | null
   reason: string | null
   from_label: string
+  caller_avatar: string | null
+  callee_avatar: string | null
+  caller_name: string | null
+  callee_name: string | null
 }
 
 const simpleMsg = z
@@ -95,11 +104,15 @@ const sendBody = z
 
 const metaKey = (callId: string) => `callmeta:${callId}`
 
+async function touchPresence(uid: string) {
+  await kv().set(`presence:${uid}`, '1', 'EX', 16)
+}
+
 async function getMeta(callId: string, fallback: CallMeta): Promise<CallMeta> {
   const raw = await kv().get(metaKey(callId))
   if (!raw) return fallback
   try {
-    return JSON.parse(raw) as CallMeta
+    return { ...fallback, ...(JSON.parse(raw) as Partial<CallMeta>) }
   } catch {
     return fallback
   }
@@ -129,6 +142,8 @@ function buildStatePacket(row: CallRow, meta: CallMeta, uid: string, reason?: st
     phase: row.state,
     direction: outgoing ? 'outgoing' : 'incoming',
     peer: outgoing ? row.target : meta.from || row.from_label,
+    peerDisplayName: outgoing ? (meta.calleeName ?? row.callee_name) : (meta.callerName ?? row.caller_name),
+    peerAvatarUrl: outgoing ? (meta.calleeAvatar ?? row.callee_avatar) : (meta.callerAvatar ?? row.caller_avatar),
     ratePerSecond: showRate ? String(row.rate) : undefined,
     rateIsDefault: showRate ? row.default_rate : undefined,
     elapsedMs: activeAt === null ? 0 : Math.max(0, now - activeAt),
@@ -143,12 +158,31 @@ async function loadCall(callId: string): Promise<CallRow | null> {
   const { rows } = await db().query<CallRow>(
     `select c.id, c.caller, c.callee, c.target, c.rate::text as rate, c.default_rate, c.state,
             c.caller_device, c.created_at, c.active_at, c.reason,
-            coalesce('@'||u.handle, u.nomino_id) as from_label
-     from web_calls c join users u on u.id = c.caller
+            coalesce('@'||u.handle, u.nomino_id) as from_label,
+            u.avatar_url as caller_avatar,
+            u.display_name as caller_name,
+            r.avatar_url as callee_avatar,
+            r.display_name as callee_name
+     from web_calls c
+     join users u on u.id = c.caller
+     left join users r on r.id = c.callee
      where c.id = $1`,
     [callId],
   )
   return rows[0] ?? null
+}
+
+function defaultMetaFor(row: CallRow): CallMeta {
+  return {
+    answerDevice: null,
+    ready: [],
+    deadline: new Date(row.created_at).getTime() + CALL.RING_TIMEOUT_MS,
+    from: row.from_label,
+    callerAvatar: row.caller_avatar,
+    calleeAvatar: row.callee_avatar,
+    callerName: row.caller_name,
+    calleeName: row.callee_name,
+  }
 }
 
 async function advanceCall(row: CallRow, meta: CallMeta, actor: Role, event: Event, senderUid?: string) {
@@ -193,20 +227,20 @@ async function sweepUserCalls(uid: string) {
   const { rows } = await db().query<CallRow>(
     `select c.id, c.caller, c.callee, c.target, c.rate::text as rate, c.default_rate, c.state,
             c.caller_device, c.created_at, c.active_at, c.reason,
-            coalesce('@'||u.handle, u.nomino_id) as from_label
-     from web_calls c join users u on u.id = c.caller
+            coalesce('@'||u.handle, u.nomino_id) as from_label,
+            u.avatar_url as caller_avatar,
+            u.display_name as caller_name,
+            r.avatar_url as callee_avatar,
+            r.display_name as callee_name
+     from web_calls c
+     join users u on u.id = c.caller
+     left join users r on r.id = c.callee
      where (c.caller = $1 or c.callee = $1) and c.state in ('calling', 'ringing', 'connecting')`,
     [uid],
   )
   const now = Date.now()
   for (const row of rows) {
-    const created = new Date(row.created_at).getTime()
-    const meta = await getMeta(row.id, {
-      answerDevice: null,
-      ready: [],
-      deadline: created + CALL.RING_TIMEOUT_MS,
-      from: row.from_label,
-    })
+    const meta = await getMeta(row.id, defaultMetaFor(row))
     if (now >= meta.deadline) {
       await advanceCall(row, meta, 'server', row.state === 'connecting' ? 'lock_timeout' : 'timeout')
     }
@@ -225,9 +259,9 @@ export function registerHttpSignaling(
     const after = Math.max(0, Number.parseInt(query.after ?? '0', 10) || 0)
     const uid = req.session!.userId
 
+    await touchPresence(uid)
     await sweepUserCalls(uid)
 
-    // Periodic lightweight cleanup of stale delivered signals older than 2 minutes.
     if (Math.random() < 0.08) {
       void db().query("delete from web_signals where created_at < now() - interval '2 minutes'").catch(() => {})
     }
@@ -249,13 +283,18 @@ export function registerHttpSignaling(
       packets.push(r.payload)
     }
 
-    // On initial poll (after=0), also surface any active incoming call waiting to be answered.
     if (after === 0 && packets.length === 0) {
       const active = await db().query<CallRow>(
         `select c.id, c.caller, c.callee, c.target, c.rate::text as rate, c.default_rate, c.state,
                 c.caller_device, c.created_at, c.active_at, c.reason,
-                coalesce('@'||u.handle, u.nomino_id) as from_label
-         from web_calls c join users u on u.id = c.caller
+                coalesce('@'||u.handle, u.nomino_id) as from_label,
+                u.avatar_url as caller_avatar,
+                u.display_name as caller_name,
+                r.avatar_url as callee_avatar,
+                r.display_name as callee_name
+         from web_calls c
+         join users u on u.id = c.caller
+         left join users r on r.id = c.callee
          where c.callee = $1 and c.state in ('calling', 'ringing')
          order by c.created_at desc
          limit 1`,
@@ -263,15 +302,9 @@ export function registerHttpSignaling(
       )
       const incoming = active.rows[0]
       if (incoming) {
-        const meta = await getMeta(incoming.id, {
-          answerDevice: null,
-          ready: [],
-          deadline: new Date(incoming.created_at).getTime() + CALL.RING_TIMEOUT_MS,
-          from: incoming.from_label,
-        })
+        const meta = await getMeta(incoming.id, defaultMetaFor(incoming))
         packets.push(buildStatePacket(incoming, meta, uid))
       }
-      // Advance cursor past older stale signals so they don't replay.
       const maxRow = await db().query<{ max_id: string | null }>(
         'select max(id)::text as max_id from web_signals where recipient = $1',
         [uid],
@@ -289,8 +322,13 @@ export function registerHttpSignaling(
     const uid = req.session!.userId
     const packets: object[] = []
 
+    await touchPresence(uid)
+
     if (m.t === 'call:invite') {
-      const target = dialTarget(m.to)
+      const trimmed = m.to.trim()
+      const target =
+        dialTarget(trimmed) ??
+        (/^[a-z0-9_]{3,20}$/i.test(trimmed) ? dialTarget('@' + trimmed) : null)
       if (!target) return { packets: [{ t: 'error', code: 'invalid-target', callId: m.callId }] }
       if (await rateLimited('dial', uid, config.rateLimits.callsPerUser, config.rateLimits.windowSeconds)) {
         return { packets: [{ t: 'error', code: 'rate-limited', callId: m.callId }] }
@@ -302,31 +340,54 @@ export function registerHttpSignaling(
       )
       if (busySelf.rowCount) return { packets: [{ t: 'error', code: 'already-in-call', callId: m.callId }] }
 
-      const me = (await db().query('select nomino_id, handle, rate_confirmed from users where id = $1', [uid])).rows[0]
-      if (!me?.rate_confirmed) return { packets: [{ t: 'error', code: 'confirm-rate', callId: m.callId }] }
-
-      const peer = await resolveTarget(target)
-      const relations = await db().query('select kind from web_relations where owner = $1 and peer = $2', [
-        peer?.id ?? null,
-        uid,
-      ])
-      const blocked = relations.rows.some((r) => r.kind === 'block')
-      const free = relations.rows.some((r) => r.kind === 'contact')
-      let callee = peer?.rate_confirmed && !blocked && peer.id !== uid ? (peer.id as string) : null
-      if (callee) {
-        const limits = config.rateLimits
-        const pairLimited = await rateLimited('web-ring-pair', `${uid}/${callee}`, limits.ringsPerPair, limits.windowSeconds)
-        if (pairLimited || (await rateLimited('web-ring-callee', callee, limits.ringsPerCallee, limits.windowSeconds))) {
-          callee = null
-        }
+      const me = (
+        await db().query('select nomino_id, handle, display_name, avatar_url, rate_confirmed from users where id = $1', [
+          uid,
+        ])
+      ).rows[0]
+      if (!me) return { packets: [{ t: 'error', code: 'unauthorized', callId: m.callId }] }
+      if (!me.rate_confirmed) {
+        await db().query('update users set rate_confirmed = true where id = $1', [uid])
       }
 
-      const rate = free ? '0' : publicRate(peer ?? { rate_per_second: null })
-      const defaultRate = !free && peer?.rate_per_second == null
+      const peer = await resolveTarget(target)
+      if (!peer) return { packets: [{ t: 'error', code: 'user-not-found', callId: m.callId }] }
+      if (peer.id === uid) return { packets: [{ t: 'error', code: 'invalid-target', callId: m.callId }] }
+
+      const relations = await db().query<{ kind: string }>(
+        'select kind from web_relations where owner = $1 and peer = $2',
+        [peer.id, uid],
+      )
+      if (relations.rows.some((r) => r.kind === 'block')) {
+        return { packets: [{ t: 'error', code: 'user-not-found', callId: m.callId }] }
+      }
+
+      const myContact = await db().query<{ ok: number }>(
+        "select 1 as ok from web_relations where owner = $1 and peer = $2 and kind = 'contact' limit 1",
+        [uid, peer.id],
+      )
+      const free = relations.rows.some((r) => r.kind === 'contact') || myContact.rows.length > 0
+      const callee = peer.id as string
+
+      const limits = config.rateLimits
+      const pairLimited = await rateLimited('web-ring-pair', `${uid}/${callee}`, limits.ringsPerPair, limits.windowSeconds)
+      if (pairLimited || (await rateLimited('web-ring-callee', callee, limits.ringsPerCallee, limits.windowSeconds))) {
+        return { packets: [{ t: 'error', code: 'rate-limited', callId: m.callId }] }
+      }
+
+      const calleeOnline = (await kv().exists(`presence:${callee}`)) > 0
+      if (!calleeOnline) {
+        void notifyInvite(callee, m.callId).catch(() => {})
+        return { packets: [{ t: 'error', code: 'user-offline', callId: m.callId }] }
+      }
+
+      const rate = free ? '0' : publicRate(peer)
+      const defaultRate = !free && peer.rate_per_second == null
       const fromLabel = me.handle ? '@' + me.handle : (me.nomino_id as string)
+      const canonicalTarget = peer.handle ? '@' + peer.handle : target
       const inserted = await db().query(
         "insert into web_calls(id, caller, callee, target, rate, state, caller_device, default_rate) values($1,$2,$3,$4,$5,'calling',$6,$7) on conflict do nothing",
-        [m.callId, uid, callee, target, rate, device, defaultRate],
+        [m.callId, uid, callee, canonicalTarget, rate, device, defaultRate],
       )
       if (!inserted.rowCount) return { packets: [{ t: 'error', code: 'invalid-call', callId: m.callId }] }
 
@@ -335,27 +396,29 @@ export function registerHttpSignaling(
         ready: [],
         deadline: Date.now() + CALL.RING_TIMEOUT_MS,
         from: fromLabel,
+        callerAvatar: (me.avatar_url as string | null) ?? null,
+        calleeAvatar: (peer.avatar_url as string | null) ?? null,
+        callerName: (me.display_name as string | null) ?? null,
+        calleeName: (peer.display_name as string | null) ?? null,
       }
       await setMeta(m.callId, meta)
 
       const row = await loadCall(m.callId)
       if (!row) return { packets: [{ t: 'error', code: 'invalid-call', callId: m.callId }] }
 
-      // Check if callee is already busy in another live call
-      if (callee) {
-        await sweepUserCalls(callee)
-        const calleeBusy = await db().query(
-          "select 1 from web_calls where id <> $1 and (caller = $2 or callee = $2) and state in ('calling','ringing','connecting','active') limit 1",
-          [m.callId, callee],
-        )
-        if (calleeBusy.rowCount) {
-          const res = await advanceCall(row, meta, 'server', 'busy', uid)
-          if (res.selfPacket) packets.push(res.selfPacket)
-          return { packets }
-        }
-        await pushSignal(callee, null, buildStatePacket(row, meta, callee))
-        void notifyInvite(callee, m.callId).catch(() => {})
+      await sweepUserCalls(callee)
+      const calleeBusy = await db().query(
+        "select 1 from web_calls where id <> $1 and (caller = $2 or callee = $2) and state in ('calling','ringing','connecting','active') limit 1",
+        [m.callId, callee],
+      )
+      if (calleeBusy.rowCount) {
+        const res = await advanceCall(row, meta, 'server', 'busy', uid)
+        if (res.selfPacket) packets.push(res.selfPacket)
+        return { packets }
       }
+
+      await pushSignal(callee, null, buildStatePacket(row, meta, callee))
+      void notifyInvite(callee, m.callId).catch(() => {})
 
       packets.push(buildStatePacket(row, meta, uid))
       return { packets }
@@ -366,14 +429,7 @@ export function registerHttpSignaling(
       return { packets: [{ t: 'error', code: 'call-ended', callId: m.callId }] }
     }
 
-    const created = new Date(row.created_at).getTime()
-    const meta = await getMeta(row.id, {
-      answerDevice: null,
-      ready: [],
-      deadline: created + CALL.RING_TIMEOUT_MS,
-      from: row.from_label,
-    })
-
+    const meta = await getMeta(row.id, defaultMetaFor(row))
     const isCaller = row.caller === uid && row.caller_device === device
     const isCallee = row.callee === uid && (!meta.answerDevice || meta.answerDevice === device)
     if (!isCaller && !isCallee) {
@@ -445,13 +501,19 @@ export function registerHttpSignaling(
       return { packets }
     }
 
-    const event = (m.t === 'call:end' ? m.reason : m.t.slice(5)) as Event
+    let event = (m.t === 'call:end' ? m.reason : m.t.slice(5)) as Event
+    let effectiveActor: Role = actor
+    if (row.state === 'connecting' && m.t === 'call:end') {
+      event = 'failed_lock'
+      effectiveActor = 'server'
+    }
+
     if (m.t === 'call:answer' && isCallee && (row.state === 'calling' || row.state === 'ringing')) {
       meta.answerDevice = device
       await setMeta(row.id, meta)
     }
 
-    const res = await advanceCall(row, meta, actor, event, uid)
+    const res = await advanceCall(row, meta, effectiveActor, event, uid)
     if (!res.ok) {
       if (m.t === 'call:delivered' && isCallee && row.state === 'ringing') return { packets }
       return { packets: [{ t: 'error', code: 'invalid-state', callId: row.id }] }

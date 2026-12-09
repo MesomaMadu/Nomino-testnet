@@ -64,8 +64,8 @@ export function MobileCallSheet({
       <Screen bg={BG.hero}>
         <div className="flex min-h-dvh flex-col px-6 pb-8 pt-12">
           <div className="flex flex-col items-center text-center">
-            <Avatar name={peer} size={84} />
-            <h1 className="mt-4 text-2xl font-semibold">{peer}</h1>
+            <Avatar name={peer} src={call.peerAvatarUrl} size={84} />
+            <h1 className="mt-4 text-2xl font-semibold">{call.peerDisplayName || peer}</h1>
             <div className="mt-2">
               <Pill tone={call.reason === 'completed' ? 'good' : 'neutral'}>{reasonLabel(call.reason)}</Pill>
             </div>

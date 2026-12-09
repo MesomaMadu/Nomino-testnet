@@ -35,9 +35,15 @@ function MobileClient() {
       sessionStorage.setItem('nomino:native-auth', '1')
       const p = params.get('provider')
       if (p) sessionStorage.setItem('nomino:native-provider', p)
+      if (params.get('direct') === '1') sessionStorage.setItem('nomino:native-direct', '1')
+      if (params.get('skip_wallet') === '1') sessionStorage.setItem('nomino:native-skip-wallet', '1')
       return true
     }
     return sessionStorage.getItem('nomino:native-auth') === '1'
+  })
+  const [nativeDirect] = useState(() => {
+    const params = new URLSearchParams(window.location.search)
+    return params.get('direct') === '1' || sessionStorage.getItem('nomino:native-direct') === '1'
   })
   const nativeOAuthStarted = useRef(false)
   const nativeHandoffStarted = useRef(false)
@@ -84,7 +90,8 @@ function MobileClient() {
     nativeHandoffStarted.current = true
     void (async () => {
       try {
-        if (!account.data?.address) {
+        const skipWallet = sessionStorage.getItem('nomino:native-skip-wallet') === '1'
+        if (!skipWallet && !account.data?.address) {
           const existing = wallets.find((w) => w.walletClientType === 'privy')
           const addr = existing?.address ?? (await createWallet().catch(() => null))?.address
           if (addr) {
@@ -94,6 +101,8 @@ function MobileClient() {
         const { code } = await api<{ code: string }>('/auth/native-code', { method: 'POST', body: '{}' })
         sessionStorage.removeItem('nomino:native-auth')
         sessionStorage.removeItem('nomino:native-provider')
+        sessionStorage.removeItem('nomino:native-direct')
+        sessionStorage.removeItem('nomino:native-skip-wallet')
         const deepLink = `io.nomino.app://auth?code=${encodeURIComponent(code)}`
         setNativeHandoffUrl(deepLink)
         window.location.assign(deepLink)
@@ -114,6 +123,7 @@ function MobileClient() {
     queryKey: ['contacts', did],
     enabled,
     queryFn: () => api<Contact[]>('/web/contacts'),
+    refetchInterval: 12_000,
   })
 
   const wallet = account.data?.address as Address | undefined
@@ -201,26 +211,35 @@ function MobileClient() {
   const embedded = wallets.find((w) => w.address.toLowerCase() === user?.address?.toLowerCase())
   const complete = Boolean(user?.handle && user.address)
 
-  if (nativeMode && (nativeHandoffUrl || enabled)) {
+  if (nativeMode && (nativeHandoffUrl || enabled || (nativeDirect && !authError))) {
+    const openingGoogle = !enabled && !nativeHandoffUrl
     return (
-      <div className="flex min-h-dvh flex-col items-center justify-center bg-[#f5f6f9] px-6 text-center text-[#1d2330]">
-        <div className="w-full max-w-sm rounded-[28px] border border-[#e4e7ee] bg-white p-7 shadow-sm">
-          <div className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-[#1d2330]">
+      <div className="flex min-h-dvh flex-col items-center justify-center bg-[#141923] px-6 text-center text-white">
+        <div className="w-full max-w-sm rounded-[28px] border border-white/10 bg-[#1d2330] p-7 shadow-2xl">
+          <div className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-[#141923] ring-1 ring-white/10">
             <svg width="28" height="28" viewBox="0 0 36 36" fill="none">
               <path d="M9 18h3M15 12v12M21 8v20M27 14v8" stroke="#3fd6a6" strokeWidth="3.2" strokeLinecap="round" />
             </svg>
           </div>
-          <h1 className="mt-5 text-[22px] font-semibold tracking-[-0.02em]">Returning to Nomino…</h1>
-          <p className="mt-2 text-sm leading-relaxed text-[#4b5563]">
-            Your Google / email account and Arc Testnet wallet are connected.
+          <h1 className="mt-5 text-[21px] font-semibold tracking-[-0.02em]">
+            {openingGoogle ? 'Opening Google accounts…' : 'Returning to Nomino…'}
+          </h1>
+          <p className="mt-2 text-sm leading-relaxed text-[#9ca3af]">
+            {openingGoogle
+              ? 'Choose the Google account on your phone to continue.'
+              : 'Your Google account is verified. Handing back to Nomino.'}
           </p>
-          {nativeHandoffUrl && (
+          {nativeHandoffUrl ? (
             <a
               href={nativeHandoffUrl}
-              className="mt-6 inline-flex h-12 w-full items-center justify-center rounded-full bg-[#1d2330] text-sm font-semibold text-white"
+              className="mt-6 inline-flex h-12 w-full items-center justify-center rounded-full bg-[#3fd6a6] text-sm font-semibold text-[#0b2a1e]"
             >
               Open Nomino App
             </a>
+          ) : (
+            <div className="mt-6 flex justify-center">
+              <span className="h-5 w-5 animate-spin rounded-full border-2 border-[#3fd6a6] border-t-transparent" />
+            </div>
           )}
         </div>
       </div>

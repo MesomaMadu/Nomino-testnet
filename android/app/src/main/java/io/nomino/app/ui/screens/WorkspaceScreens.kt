@@ -1,8 +1,27 @@
 package io.nomino.app.ui.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,47 +37,51 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.CallMade
+import androidx.compose.material.icons.automirrored.rounded.CallMissed
+import androidx.compose.material.icons.automirrored.rounded.CallReceived
+import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.CallEnd
-import androidx.compose.material.icons.rounded.CallMade
-import androidx.compose.material.icons.rounded.CallMissed
-import androidx.compose.material.icons.rounded.CallReceived
+import androidx.compose.material.icons.rounded.CameraAlt
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MicOff
-import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -68,8 +91,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -77,263 +107,732 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.nomino.app.data.ARC_CALL_ESCROW_ADDRESS
+import io.nomino.app.data.ActiveCallState
 import io.nomino.app.data.NominoAccount
 import io.nomino.app.data.NominoContact
 import io.nomino.app.data.NominoRecent
+import io.nomino.app.data.NominoTab
 import io.nomino.app.data.formatDuration
-import io.nomino.app.data.formatNominoId
-import io.nomino.app.data.formatUsdcPerMinute
 import io.nomino.app.data.shortAddress
-import io.nomino.app.ui.ActiveCallSession
 import io.nomino.app.ui.NominoUiState
-import io.nomino.app.ui.WorkspaceTab
 import io.nomino.app.ui.theme.NominoBad
 import io.nomino.app.ui.theme.NominoBadSoft
 import io.nomino.app.ui.theme.NominoBody
+import io.nomino.app.ui.theme.NominoBorder
 import io.nomino.app.ui.theme.NominoBrand
 import io.nomino.app.ui.theme.NominoBrandSoft
 import io.nomino.app.ui.theme.NominoCanvas
 import io.nomino.app.ui.theme.NominoChip
-import io.nomino.app.ui.theme.NominoCream
+import io.nomino.app.ui.theme.NominoCobaltDeep
 import io.nomino.app.ui.theme.NominoGold
 import io.nomino.app.ui.theme.NominoGood
-import io.nomino.app.ui.theme.NominoGoodSoft
-import io.nomino.app.ui.theme.NominoHair
 import io.nomino.app.ui.theme.NominoInk
-import io.nomino.app.ui.theme.NominoInkDeep
-import io.nomino.app.ui.theme.NominoLine
 import io.nomino.app.ui.theme.NominoLogoMark
 import io.nomino.app.ui.theme.NominoMint
+import io.nomino.app.ui.theme.NominoMintSoft
 import io.nomino.app.ui.theme.NominoMute
-import io.nomino.app.ui.theme.NominoWhite
-import java.util.Calendar
+import io.nomino.app.ui.theme.NominoSurface
+import io.nomino.app.ui.theme.ObsidianBg
+import io.nomino.app.ui.theme.ObsidianSurface
+import io.nomino.app.ui.theme.PeerAvatar
+import io.nomino.app.ui.theme.SculptedVoicePass
+import io.nomino.app.ui.theme.SilkEasing
+import io.nomino.app.ui.theme.SilkReveal
+import io.nomino.app.ui.theme.silkClickable
+import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NativeWorkspaceScreen(
     state: NominoUiState,
     account: NominoAccount,
-    onSelectTab: (WorkspaceTab) -> Unit,
-    onRefresh: () -> Unit,
-    onLookupTarget: (String) -> Unit,
-    onStartCall: (String, Boolean, String) -> Unit,
+    onSelectTab: (NominoTab) -> Unit,
+    onRefreshAll: () -> Unit,
+    onRefreshBalance: () -> Unit,
+    onLockEscrow: (Double) -> Unit,
+    onReleaseEscrow: () -> Unit,
+    onPickProfilePhoto: () -> Unit,
+    onDialQueryChange: (String) -> Unit,
+    onClearDialLookup: () -> Unit,
+    onContactLookupChange: (String) -> Unit,
+    onClearContactLookup: () -> Unit,
+    onStartCall: (target: String, peerName: String?, peerAvatar: String?, budgetUsdc: Double, isFree: Boolean, ratePerSec: Long) -> Unit,
+    onAcceptCall: () -> Unit,
+    onDeclineCall: () -> Unit,
     onToggleMute: () -> Unit,
     onToggleSpeaker: () -> Unit,
     onEndCall: () -> Unit,
-    onSaveProfile: (String, String) -> Unit,
+    onDismissEndedCall: () -> Unit,
+    onSaveProfile: (displayName: String, ratePerSecond: String?) -> Unit,
     onAddContact: (String) -> Unit,
     onRemoveContact: (String) -> Unit,
     onOpenFaucet: () -> Unit,
+    onReplayOnboarding: () -> Unit,
     onSignOut: () -> Unit,
     onClearToast: () -> Unit,
 ) {
-    val snackbarHost = remember { SnackbarHostState() }
-    val clipboard = LocalClipboardManager.current
-    var showDialSheet by remember { mutableStateOf(false) }
-    var dialPrefill by remember { mutableStateOf("") }
+    val snackbarHostState = remember { SnackbarHostState() }
+    var dialSheetOpen by remember { mutableStateOf(false) }
+    var accountSheetOpen by remember { mutableStateOf(false) }
+    var addContactSheetOpen by remember { mutableStateOf(false) }
 
-    LaunchedEffect(state.toastMessage) {
-        val msg = state.toastMessage
-        if (msg != null) {
-            snackbarHost.showSnackbar(msg)
-            onClearToast()
+    LaunchedEffect(state.toast) {
+        val msg = state.toast ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(msg)
+        onClearToast()
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(NominoCanvas),
+    ) {
+        // Slow buttery-smooth SILK tab transitions
+        AnimatedContent(
+            targetState = state.tab,
+            transitionSpec = {
+                val forward = targetState.ordinal >= initialState.ordinal
+                (fadeIn(tween(860, easing = SilkEasing)) +
+                    slideInHorizontally(tween(940, easing = SilkEasing)) { if (forward) it / 10 else -it / 10 })
+                    .togetherWith(
+                        fadeOut(tween(520, easing = SilkEasing)) +
+                            slideOutHorizontally(tween(600, easing = SilkEasing)) { if (forward) -it / 12 else it / 12 },
+                    )
+            },
+            label = "workspace_tabs",
+        ) { currentTab ->
+            when (currentTab) {
+                NominoTab.HOME -> OverviewTab(
+                    state = state,
+                    account = account,
+                    onRefreshBalance = onRefreshBalance,
+                    onOpenAccountSheet = { accountSheetOpen = true },
+                    onOpenDial = { prefill ->
+                        if (prefill.isNotBlank()) onDialQueryChange(prefill) else onClearDialLookup()
+                        dialSheetOpen = true
+                    },
+                    onOpenCalls = { onSelectTab(NominoTab.CALLS) },
+                    onOpenFaucet = onOpenFaucet,
+                )
+
+                NominoTab.CALLS -> CallsTab(
+                    recents = state.recents,
+                    onRefresh = onRefreshAll,
+                    onCallBack = { recent ->
+                        onDialQueryChange(recent.peer)
+                        dialSheetOpen = true
+                    },
+                )
+
+                NominoTab.WALLET -> CardsTab(
+                    account = account,
+                    balanceUsdc = state.balanceUsdc,
+                    balanceRefreshing = state.balanceRefreshing,
+                    lockedEscrowUsdc = state.lockedEscrowUsdc,
+                    escrowLockBusy = state.escrowLockBusy,
+                    inActiveCall = state.activeCall?.phase == "active",
+                    recents = state.recents,
+                    onRefreshBalance = onRefreshBalance,
+                    onLockEscrow = onLockEscrow,
+                    onReleaseEscrow = onReleaseEscrow,
+                    onOpenFaucet = onOpenFaucet,
+                )
+
+                NominoTab.ACCOUNT -> ContactsTab(
+                    contacts = state.contacts,
+                    onAddContactClick = {
+                        onClearContactLookup()
+                        addContactSheetOpen = true
+                    },
+                    onRemoveContact = onRemoveContact,
+                    onCallContact = { contact ->
+                        onStartCall(
+                            contact.nominoId,
+                            contact.title,
+                            contact.avatarUrl,
+                            0.0,
+                            true,
+                            0L,
+                        )
+                    },
+                )
+            }
         }
-    }
 
-    if (state.activeCall != null) {
-        NativeActiveCallScreen(
-            call = state.activeCall,
-            onToggleMute = onToggleMute,
-            onToggleSpeaker = onToggleSpeaker,
-            onEndCall = onEndCall,
-        )
-        return
-    }
+        // Bottom Floating Dark Pill Dock (4 Web-Parity Tabs) + Acoustic Call FAB
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 18.dp, vertical = 14.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = NominoInk,
+                    shadowElevation = 14.dp,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(62.dp),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        DockIcon(Icons.Rounded.Home, "Overview", state.tab == NominoTab.HOME) { onSelectTab(NominoTab.HOME) }
+                        DockIcon(Icons.Rounded.History, "Calls", state.tab == NominoTab.CALLS) { onSelectTab(NominoTab.CALLS) }
+                        DockIcon(Icons.Rounded.AccountBalanceWallet, "Cards", state.tab == NominoTab.WALLET) { onSelectTab(NominoTab.WALLET) }
+                        DockIcon(Icons.Rounded.Person, "Contacts", state.tab == NominoTab.ACCOUNT) { onSelectTab(NominoTab.ACCOUNT) }
+                    }
+                }
 
-    Scaffold(
-        containerColor = NominoCanvas,
-        snackbarHost = { SnackbarHost(snackbarHost) },
-        floatingActionButton = {
-            FloatingActionButton(
-                onClick = {
-                    dialPrefill = ""
-                    showDialSheet = true
-                },
-                shape = CircleShape,
-                containerColor = NominoInk,
-                contentColor = NominoWhite,
-            ) {
-                Icon(Icons.Rounded.Call, contentDescription = "New call")
-            }
-        },
-        bottomBar = {
-            NavigationBar(
-                containerColor = NominoWhite,
-                tonalElevation = 0.dp,
-            ) {
-                NavigationBarItem(
-                    selected = state.selectedTab == WorkspaceTab.HOME,
-                    onClick = { onSelectTab(WorkspaceTab.HOME) },
-                    icon = { Icon(Icons.Rounded.Home, contentDescription = "Home") },
-                    label = { Text("Home", fontWeight = FontWeight.Medium) },
-                    colors = NavigationBarItemDefaults.colors(
-                        selectedIconColor = NominoInk,
-                        selectedTextColor = NominoInk,
-                        indicatorColor = NominoChip,
-                        unselectedIconColor = NominoMute,
-                        unselectedTextColor = NominoMute,
-                    ),
-                )
-                NavigationBarItem(
-                    selected = state.selectedTab == WorkspaceTab.CALLS,
-                    onClick = { onSelectTab(WorkspaceTab.CALLS) },
-                    icon = { Icon(Icons.Rounded.Call, contentDescription = "Calls") },
-                    label = { Text("Calls", fontWeight = FontWeight.Medium) },
-                    colors = NavigationBarItemDefaults.colors(
-                        selectedIconColor = NominoInk,
-                        selectedTextColor = NominoInk,
-                        indicatorColor = NominoChip,
-                        unselectedIconColor = NominoMute,
-                        unselectedTextColor = NominoMute,
-                    ),
-                )
-                NavigationBarItem(
-                    selected = state.selectedTab == WorkspaceTab.WALLET,
-                    onClick = { onSelectTab(WorkspaceTab.WALLET) },
-                    icon = { Icon(Icons.Rounded.AccountBalanceWallet, contentDescription = "Wallet") },
-                    label = { Text("Wallet", fontWeight = FontWeight.Medium) },
-                    colors = NavigationBarItemDefaults.colors(
-                        selectedIconColor = NominoInk,
-                        selectedTextColor = NominoInk,
-                        indicatorColor = NominoChip,
-                        unselectedIconColor = NominoMute,
-                        unselectedTextColor = NominoMute,
-                    ),
-                )
-                NavigationBarItem(
-                    selected = state.selectedTab == WorkspaceTab.ACCOUNT,
-                    onClick = { onSelectTab(WorkspaceTab.ACCOUNT) },
-                    icon = { Icon(Icons.Rounded.Person, contentDescription = "Account") },
-                    label = { Text("Account", fontWeight = FontWeight.Medium) },
-                    colors = NavigationBarItemDefaults.colors(
-                        selectedIconColor = NominoInk,
-                        selectedTextColor = NominoInk,
-                        indicatorColor = NominoChip,
-                        unselectedIconColor = NominoMute,
-                        unselectedTextColor = NominoMute,
-                    ),
-                )
-            }
-        },
-    ) { innerPadding ->
-        when (state.selectedTab) {
-            WorkspaceTab.HOME -> HomeTabContent(
-                modifier = Modifier.padding(innerPadding),
-                account = account,
-                balanceUsdc = state.balanceUsdc,
-                contacts = state.contacts,
-                recents = state.recents,
-                onRefresh = onRefresh,
-                onCopyId = {
-                    clipboard.setText(AnnotatedString(formatNominoId(account.nominoId)))
-                },
-                onQuickDial = { target ->
-                    dialPrefill = target
-                    showDialSheet = true
-                },
-            )
-            WorkspaceTab.CALLS -> CallsTabContent(
-                modifier = Modifier.padding(innerPadding),
-                recents = state.recents,
-                onDial = { peer ->
-                    dialPrefill = peer
-                    showDialSheet = true
-                },
-            )
-            WorkspaceTab.WALLET -> WalletTabContent(
-                modifier = Modifier.padding(innerPadding),
-                account = account,
-                balanceUsdc = state.balanceUsdc,
-                recents = state.recents,
-                onCopyAddress = {
-                    account.address?.let { clipboard.setText(AnnotatedString(it)) }
-                },
-                onOpenFaucet = onOpenFaucet,
-                onRefresh = onRefresh,
-            )
-            WorkspaceTab.ACCOUNT -> LazyColumn(
-                modifier = Modifier
-                    .padding(innerPadding)
-                    .fillMaxSize()
-                    .statusBarsPadding(),
-                contentPadding = PaddingValues(vertical = 12.dp),
-            ) {
-                item {
-                    AccountAndContactsSheetContent(
-                        account = account,
-                        contacts = state.contacts,
-                        onCopyId = { clipboard.setText(AnnotatedString(formatNominoId(account.nominoId))) },
-                        onSaveProfile = onSaveProfile,
-                        onAddContact = onAddContact,
-                        onRemoveContact = onRemoveContact,
-                        onSignOut = onSignOut,
+                // Luminous Cobalt-to-Mint New Call FAB
+                Box(
+                    modifier = Modifier
+                        .size(62.dp)
+                        .clip(CircleShape)
+                        .background(
+                            Brush.linearGradient(
+                                listOf(NominoMint, NominoBrand),
+                                start = Offset(0f, 0f),
+                                end = Offset(180f, 180f),
+                            ),
+                        )
+                        .clickable {
+                            onClearDialLookup()
+                            dialSheetOpen = true
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Call,
+                        contentDescription = "New call",
+                        tint = Color.White,
+                        modifier = Modifier.size(26.dp),
                     )
                 }
-                item { Spacer(Modifier.height(72.dp)) }
             }
         }
-    }
 
-    if (showDialSheet) {
-        ModalBottomSheet(
-            onDismissRequest = { showDialSheet = false },
-            containerColor = NominoWhite,
-        ) {
-            DialBottomSheetContent(
-                initialTarget = dialPrefill,
-                contacts = state.contacts,
-                preview = state.lookupPreview,
-                lookupBusy = state.lookupBusy,
-                onLookup = onLookupTarget,
-                onCall = { target, isFree, rate ->
-                    showDialSheet = false
-                    onStartCall(target, isFree, rate)
+        // Floating "+" button on the Saved Contacts tab (positioned cleanly above the bottom dock)
+        if (state.tab == NominoTab.ACCOUNT) {
+            Surface(
+                onClick = {
+                    onClearContactLookup()
+                    addContactSheetOpen = true
                 },
+                shape = CircleShape,
+                color = NominoInk,
+                shadowElevation = 10.dp,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .navigationBarsPadding()
+                    .padding(end = 20.dp, bottom = 92.dp)
+                    .size(54.dp),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Rounded.Add,
+                        contentDescription = "Save new contact",
+                        tint = Color.White,
+                        modifier = Modifier.size(26.dp),
+                    )
+                }
+            }
+        }
+
+        // Snackbar above dock
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(bottom = 86.dp, start = 16.dp, end = 16.dp),
+        )
+
+        // Account, Copy ID & Settings Sheet (opened by tapping @handle or avatar)
+        if (accountSheetOpen) {
+            val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+            ModalBottomSheet(
+                onDismissRequest = { accountSheetOpen = false },
+                sheetState = sheetState,
+                containerColor = NominoSurface,
+                shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            ) {
+                AccountSettingsSheetContent(
+                    account = account,
+                    onPickProfilePhoto = onPickProfilePhoto,
+                    onSaveProfile = onSaveProfile,
+                    onReplayOnboarding = {
+                        accountSheetOpen = false
+                        onReplayOnboarding()
+                    },
+                    onSignOut = {
+                        accountSheetOpen = false
+                        onSignOut()
+                    },
+                    onClose = { accountSheetOpen = false },
+                )
+            }
+        }
+
+        // Save New Contact Sheet (opened from floating "+" icon on Contacts tab — with live DB lookup!)
+        if (addContactSheetOpen) {
+            val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+            ModalBottomSheet(
+                onDismissRequest = { addContactSheetOpen = false },
+                sheetState = sheetState,
+                containerColor = NominoSurface,
+                shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            ) {
+                AddContactSheetContent(
+                    query = state.contactLookupQuery,
+                    loading = state.contactLookupLoading,
+                    lookup = state.contactLookupResult,
+                    onQueryChange = onContactLookupChange,
+                    onAddContact = { target ->
+                        onAddContact(target)
+                        addContactSheetOpen = false
+                    },
+                    onClose = { addContactSheetOpen = false },
+                )
+            }
+        }
+
+        // DB-Verified Dial Sheet
+        if (dialSheetOpen) {
+            val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+            ModalBottomSheet(
+                onDismissRequest = { dialSheetOpen = false },
+                sheetState = sheetState,
+                containerColor = NominoSurface,
+                shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            ) {
+                DialSheetContent(
+                    state = state,
+                    contacts = state.contacts,
+                    onQueryChange = onDialQueryChange,
+                    onLockEscrow = onLockEscrow,
+                    onClose = { dialSheetOpen = false },
+                    onStartCall = { target, peerName, peerAvatar, budget, isFree, rate ->
+                        dialSheetOpen = false
+                        onStartCall(target, peerName, peerAvatar, budget, isFree, rate)
+                    },
+                )
+            }
+        }
+
+        // Real-Time Calling / Incoming Ringing / Active WebRTC Call Full-Screen Overlay
+        state.activeCall?.let { liveCall ->
+            LiveCallOverlay(
+                call = liveCall,
+                onAccept = onAcceptCall,
+                onDecline = onDeclineCall,
+                onToggleMute = onToggleMute,
+                onToggleSpeaker = onToggleSpeaker,
+                onEnd = onEndCall,
+                onDismissEnded = onDismissEndedCall,
             )
         }
     }
 }
 
 @Composable
-private fun HomeTabContent(
-    modifier: Modifier,
-    account: NominoAccount,
-    balanceUsdc: Double?,
-    contacts: List<NominoContact>,
-    recents: List<NominoRecent>,
-    onRefresh: () -> Unit,
-    onCopyId: () -> Unit,
-    onQuickDial: (String) -> Unit,
+private fun DockIcon(
+    icon: ImageVector,
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
 ) {
-    val greeting = remember {
-        when (Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) {
-            in 0..11 -> "Good morning"
-            in 12..17 -> "Good afternoon"
-            else -> "Good evening"
-        }
+    val activeScale by animateFloatAsState(
+        targetValue = if (selected) 1.04f else 0.96f,
+        animationSpec = tween(durationMillis = 460, easing = SilkEasing),
+        label = "dock_active_scale",
+    )
+    Box(
+        modifier = Modifier
+            .size(48.dp)
+            .scale(activeScale)
+            .clip(CircleShape)
+            .background(if (selected) Color.White else Color.Transparent)
+            .silkClickable(pressedScale = 0.88f, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = if (selected) NominoInk else Color(0xFFB8C0CE),
+            modifier = Modifier.size(22.dp),
+        )
     }
-    val handleLabel = account.handle?.let { "@$it" } ?: formatNominoId(account.nominoId)
-    val balanceLabel = balanceUsdc?.let { String.format("%.2f USDC", it) } ?: "—"
+}
 
-    LazyColumn(
-        modifier = modifier
+@Composable
+private fun SpinningRefreshIcon(
+    refreshing: Boolean,
+    tint: Color = NominoInk,
+    onClick: () -> Unit,
+) {
+    val infinite = rememberInfiniteTransition(label = "refresh_spin")
+    val angle by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing)),
+        label = "angle",
+    )
+    IconButton(
+        onClick = onClick,
+        enabled = !refreshing,
+        modifier = Modifier
+            .size(38.dp)
+            .clip(CircleShape)
+            .background(NominoCanvas),
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.Refresh,
+            contentDescription = "Refresh balance",
+            tint = tint,
+            modifier = Modifier
+                .size(19.dp)
+                .rotate(if (refreshing) angle else 0f),
+        )
+    }
+}
+
+@Composable
+private fun OverviewTab(
+    state: NominoUiState,
+    account: NominoAccount,
+    onRefreshBalance: () -> Unit,
+    onOpenAccountSheet: () -> Unit,
+    onOpenDial: (String) -> Unit,
+    onOpenCalls: () -> Unit,
+    onOpenFaucet: () -> Unit,
+) {
+    val totalCalls = state.recents.size
+    val freeCalls = state.recents.count { it.amountUsdc <= 0.0 }
+    val freePct = if (totalCalls > 0) ((freeCalls * 100) / totalCalls) else 100
+
+    Column(
+        modifier = Modifier
             .fillMaxSize()
-            .statusBarsPadding(),
-        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 18.dp),
+            .verticalScroll(rememberScrollState())
+            .statusBarsPadding()
+            .padding(horizontal = 20.dp)
+            .padding(top = 14.dp, bottom = 120.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        // Top Header
-        item {
+        // Header: tapping @handle OR avatar opens Account, Copy ID & Settings!
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier
+                    .clip(RoundedCornerShape(14.dp))
+                    .clickable(onClick = onOpenAccountSheet)
+                    .padding(end = 6.dp),
+            ) {
+                NominoLogoMark(size = 38.dp, cornerRadius = 11.dp)
+                Column {
+                    Text(
+                        text = "Overview",
+                        color = NominoInk,
+                        fontSize = 21.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = (-0.5).sp,
+                    )
+                    Text(
+                        text = account.handleLabel,
+                        color = NominoBrand,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                SpinningRefreshIcon(
+                    refreshing = state.balanceRefreshing,
+                    onClick = onRefreshBalance,
+                )
+                Box(modifier = Modifier.clickable(onClick = onOpenAccountSheet)) {
+                    PeerAvatar(
+                        name = account.displayTitle,
+                        avatarUrl = account.avatarUrl,
+                        size = 42.dp,
+                        online = true,
+                        onlineBorderColor = NominoCanvas,
+                    )
+                }
+            }
+        }
+
+        // Card 1: Wallet Balance + Working Refresh + Animated 5-Bar Chart (Silky Reveal)
+        SilkReveal(index = 0) {
+        Surface(
+            shape = RoundedCornerShape(22.dp),
+            color = NominoSurface,
+            border = BorderStroke(1.dp, NominoBorder),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(modifier = Modifier.padding(20.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Wallet Balance", color = NominoInk, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(NominoMint),
+                            )
+                            Text("Ready", color = NominoGood, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                        SpinningRefreshIcon(
+                            refreshing = state.balanceRefreshing,
+                            tint = NominoBrand,
+                            onClick = onRefreshBalance,
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    verticalAlignment = Alignment.Bottom,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = state.balanceUsdc?.let { String.format("%.2f", it) } ?: "—",
+                        color = NominoInk,
+                        fontSize = 32.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = (-0.8).sp,
+                    )
+                    Text(
+                        text = "USDC",
+                        color = NominoInk,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(bottom = 5.dp),
+                    )
+                }
+                Text(
+                    text = "Arc Testnet · ${shortAddress(account.address)}",
+                    color = NominoMute,
+                    fontSize = 12.sp,
+                )
+
+                Spacer(Modifier.height(18.dp))
+
+                // 5-Bar Weekly Activity Chart matching Web Overview
+                val barData = remember(state.recents) {
+                    listOf(
+                        Triple("Mon", 0.44f, Color(0xFFCFE0FA)),
+                        Triple("Tue", 0.32f, Color(0xFFCFE0FA)),
+                        Triple("Wed", 0.84f, NominoBrand),
+                        Triple("Thu", 0.58f, Color(0xFFCFE0FA)),
+                        Triple("Fri", 0.96f, NominoMint),
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.Bottom,
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            text = "${state.recents.size} calls logged",
+                            color = NominoGood,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            text = if (state.lockedEscrowUsdc > 0.0) {
+                                String.format("%.2f USDC locked", state.lockedEscrowUsdc)
+                            } else {
+                                "Nothing locked"
+                            },
+                            color = NominoMute,
+                            fontSize = 11.5.sp,
+                        )
+                    }
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.Bottom,
+                    ) {
+                        var barsShown by remember { mutableStateOf(false) }
+                        LaunchedEffect(Unit) {
+                            delay(240)
+                            barsShown = true
+                        }
+                        barData.forEachIndexed { idx, (day, ratio, color) ->
+                            val animRatio by animateFloatAsState(
+                                targetValue = if (barsShown) ratio else 0.08f,
+                                animationSpec = tween(
+                                    durationMillis = 1050,
+                                    delayMillis = idx * 110,
+                                    easing = SilkEasing,
+                                ),
+                                label = "bar_$day",
+                            )
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Box(
+                                    modifier = Modifier
+                                        .width(20.dp)
+                                        .height((56f * animRatio).dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(color),
+                                )
+                                Spacer(Modifier.height(5.dp))
+                                Text(day, color = NominoMute, fontSize = 10.5.sp, fontWeight = FontWeight.Medium)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        }
+
+        // Card 2: Call Mix 180-deg Segmented Arc Gauge (Voice Pass moved to Cards tab, Contacts moved to 4th tab!)
+        SilkReveal(index = 1) {
+            CallMixGaugeCard(
+                freePct = freePct,
+                onOpenCalls = onOpenCalls,
+            )
+        }
+
+        // Card 3: Recent Calls with Real Peer Photos
+        SilkReveal(index = 2) {
+        Surface(
+            shape = RoundedCornerShape(22.dp),
+            color = NominoSurface,
+            border = BorderStroke(1.dp, NominoBorder),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(modifier = Modifier.padding(18.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Recent Calls", color = NominoInk, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    if (state.recents.isNotEmpty()) {
+                        Text(
+                            text = "View all",
+                            color = NominoBrand,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.clickable(onClick = onOpenCalls),
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(12.dp))
+
+                if (state.recents.isEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(NominoCanvas)
+                            .padding(vertical = 22.dp, horizontal = 16.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "No calls yet. Tap the Call button below to search a verified user.",
+                            color = NominoMute,
+                            fontSize = 13.sp,
+                        )
+                    }
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        state.recents.take(7).forEach { recent ->
+                            RecentCallRow(recent = recent, onCallBack = { onOpenDial(recent.peer) })
+                        }
+                    }
+                }
+            }
+        }
+        }
+
+        // Dark Faucet Promo Card (Web Parity)
+        Surface(
+            shape = RoundedCornerShape(22.dp),
+            color = NominoInk,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Row(
+                modifier = Modifier.padding(18.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Need test USDC?", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        "Grab free Arc Testnet USDC from Circle Faucet",
+                        color = Color.White.copy(alpha = 0.72f),
+                        fontSize = 12.sp,
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Button(
+                    onClick = onOpenFaucet,
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = NominoInk),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                ) {
+                    Text("Get USDC", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CallEscrowPanel(
+    balanceUsdc: Double?,
+    lockedUsdc: Double,
+    busy: Boolean,
+    inActiveCall: Boolean,
+    onLock: (Double) -> Unit,
+    onRelease: () -> Unit,
+) {
+    var selectedChip by remember { mutableStateOf(10.0) }
+
+    Surface(
+        shape = RoundedCornerShape(22.dp),
+        color = NominoSurface,
+        border = BorderStroke(1.dp, if (lockedUsdc > 0.0) NominoMint else NominoBorder),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -341,128 +840,1124 @@ private fun HomeTabContent(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    NominoLogoMark(size = 38.dp, cornerRadius = 12.dp)
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(13.dp))
+                            .background(if (lockedUsdc > 0.0) NominoMintSoft else NominoBrandSoft),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Lock,
+                            contentDescription = null,
+                            tint = if (lockedUsdc > 0.0) NominoGood else NominoBrand,
+                            modifier = Modifier.size(19.dp),
+                        )
+                    }
                     Column {
-                        Text(greeting, fontSize = 12.sp, color = NominoMute)
+                        Text("Call Escrow", color = NominoInk, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                         Text(
-                            text = handleLabel,
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = NominoInk,
+                            text = if (lockedUsdc > 0.0) {
+                                "Ready for paid calls · Unused balance returns automatically"
+                            } else {
+                                "Lock USDC once before initiating paid calls"
+                            },
+                            color = NominoMute,
+                            fontSize = 11.5.sp,
                         )
                     }
                 }
-                IconButton(
-                    onClick = onRefresh,
+                Column(horizontalAlignment = Alignment.End) {
+                    Text(
+                        text = String.format("%.2f", lockedUsdc),
+                        color = if (lockedUsdc > 0.0) NominoGood else NominoInk,
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text("USDC locked", color = NominoMute, fontSize = 10.5.sp)
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                listOf(5.0, 10.0, 20.0).forEach { chip ->
+                    val chosen = selectedChip == chip
+                    Surface(
+                        onClick = { selectedChip = chip },
+                        shape = CircleShape,
+                        color = if (chosen) NominoInk else NominoCanvas,
+                        border = if (chosen) null else BorderStroke(1.dp, NominoBorder),
+                    ) {
+                        Text(
+                            text = "${chip.toInt()} USDC",
+                            color = if (chosen) Color.White else NominoInk,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                        )
+                    }
+                }
+                Spacer(Modifier.weight(1f))
+                if (lockedUsdc > 0.0 && !inActiveCall) {
+                    Text(
+                        text = "Release",
+                        color = NominoBad,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.clickable(onClick = onRelease),
+                    )
+                }
+            }
+
+            Button(
+                onClick = { onLock(selectedChip) },
+                enabled = !busy && !inActiveCall,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(46.dp),
+                shape = CircleShape,
+                colors = ButtonDefaults.buttonColors(containerColor = NominoInk, contentColor = Color.White),
+            ) {
+                if (busy) {
+                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = Color.White)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Locking USDC…", fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                } else {
+                    Text(
+                        text = if (lockedUsdc > 0.0) {
+                            "Update lock to ${selectedChip.toInt()} USDC"
+                        } else {
+                            "Lock ${selectedChip.toInt()} USDC in Escrow"
+                        },
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
+
+            if (balanceUsdc != null) {
+                Text(
+                    text = String.format("Wallet available: %.2f USDC · Saved contacts remain free", balanceUsdc),
+                    color = NominoMute,
+                    fontSize = 11.5.sp,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LockedEscrowCard(
+    lockedUsdc: Double,
+    inActiveCall: Boolean,
+) {
+    Surface(
+        shape = RoundedCornerShape(22.dp),
+        color = NominoSurface,
+        border = BorderStroke(1.dp, NominoBorder),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier.padding(18.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                modifier = Modifier.weight(1f),
+            ) {
+                Box(
                     modifier = Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(NominoWhite),
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(if (lockedUsdc > 0.0) NominoGold.copy(alpha = 0.22f) else NominoMintSoft),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Icon(Icons.Rounded.Refresh, contentDescription = "Refresh", tint = NominoInk)
+                    Icon(
+                        imageVector = Icons.Rounded.Lock,
+                        contentDescription = null,
+                        tint = if (lockedUsdc > 0.0) Color(0xFF92400E) else NominoGood,
+                        modifier = Modifier.size(21.dp),
+                    )
+                }
+                Column {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text("Locked Escrow", color = NominoInk, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
+                        Surface(
+                            shape = CircleShape,
+                            color = if (inActiveCall) NominoMintSoft else NominoCanvas,
+                        ) {
+                            Text(
+                                text = if (inActiveCall) "Live" else "Arc Protected",
+                                color = if (inActiveCall) NominoGood else NominoMute,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = "CallEscrow ${shortAddress(ARC_CALL_ESCROW_ADDRESS)} · Unused returns auto",
+                        color = NominoMute,
+                        fontSize = 11.5.sp,
+                    )
+                }
+            }
+
+            Column(horizontalAlignment = Alignment.End) {
+                Text(
+                    text = String.format("%.2f", lockedUsdc),
+                    color = NominoInk,
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text("USDC", color = NominoMute, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+            }
+        }
+    }
+}
+
+@Composable
+private fun CallMixGaugeCard(
+    freePct: Int,
+    onOpenCalls: () -> Unit,
+) {
+    var gaugeShown by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(280)
+        gaugeShown = true
+    }
+    val progress by animateFloatAsState(
+        targetValue = if (gaugeShown) 1f else 0f,
+        animationSpec = tween(durationMillis = 1380, easing = SilkEasing),
+        label = "gauge_sweep",
+    )
+    val animatedPct = (freePct * progress).toInt()
+
+    Surface(
+        shape = RoundedCornerShape(22.dp),
+        color = NominoSurface,
+        border = BorderStroke(1.dp, NominoBorder),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onOpenCalls),
+    ) {
+        Row(
+            modifier = Modifier.padding(20.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Call Mix", color = NominoInk, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                LegendRow(NominoBrand, "Free contacts")
+                LegendRow(NominoMint, "Paid calls")
+                LegendRow(NominoGold, "Locked escrow")
+            }
+
+            Box(
+                modifier = Modifier.size(width = 160.dp, height = 92.dp),
+                contentAlignment = Alignment.BottomCenter,
+            ) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val strokeW = 13.dp.toPx()
+                    val pad = strokeW / 2f + 4.dp.toPx()
+                    val arcSize = Size(size.width - pad * 2, (size.width - pad * 2))
+                    val topLeft = Offset(pad, size.height - arcSize.height / 2f - 4.dp.toPx())
+                    val style = Stroke(width = strokeW, cap = StrokeCap.Round)
+
+                    drawArc(Color(0xFFECEEF3), 180f, 180f, false, topLeft, arcSize, style = style)
+                    drawArc(NominoBrand, 180f, 108f * progress, false, topLeft, arcSize, style = style)
+                    drawArc(NominoMint, 300f, 40f * progress, false, topLeft, arcSize, style = style)
+                    drawArc(NominoGold, 350f, 10f * progress, false, topLeft, arcSize, style = style)
+                }
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = "$animatedPct%",
+                        color = NominoInk,
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text("Free calls", color = NominoMute, fontSize = 11.sp)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LegendRow(dotColor: Color, text: String) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Box(
+            modifier = Modifier
+                .size(7.dp)
+                .clip(CircleShape)
+                .background(dotColor),
+        )
+        Text(text, color = NominoMute, fontSize = 12.sp)
+    }
+}
+
+@Composable
+private fun RecentCallRow(
+    recent: NominoRecent,
+    onCallBack: () -> Unit,
+) {
+    val dirIcon = when (recent.kind) {
+        "incoming" -> Icons.AutoMirrored.Rounded.CallReceived
+        "outgoing" -> Icons.AutoMirrored.Rounded.CallMade
+        else -> Icons.AutoMirrored.Rounded.CallMissed
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(NominoCanvas)
+            .clickable(onClick = onCallBack)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        PeerAvatar(
+            name = recent.peerLabel,
+            avatarUrl = recent.peerAvatarUrl,
+            size = 40.dp,
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = recent.peerLabel,
+                color = NominoInk,
+                fontSize = 14.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Icon(
+                    imageVector = dirIcon,
+                    contentDescription = null,
+                    tint = if (recent.kind == "missed") NominoBad else NominoMute,
+                    modifier = Modifier.size(13.dp),
+                )
+                Text(
+                    text = "${recent.kind.replaceFirstChar { it.uppercase() }} · ${formatDuration(recent.seconds)}",
+                    color = NominoMute,
+                    fontSize = 12.sp,
+                )
+            }
+        }
+        Text(
+            text = if (recent.amountUsdc > 0.0) String.format("$%.4f", recent.amountUsdc) else "Free",
+            color = if (recent.amountUsdc <= 0.0 || recent.direction == "incoming") NominoGood else NominoInk,
+            fontSize = 13.sp,
+            fontFamily = FontFamily.Monospace,
+            fontWeight = FontWeight.SemiBold,
+        )
+    }
+}
+
+@Composable
+private fun CallsTab(
+    recents: List<NominoRecent>,
+    onRefresh: () -> Unit,
+    onCallBack: (NominoRecent) -> Unit,
+) {
+    var query by remember { mutableStateOf("") }
+    var filter by remember { mutableStateOf("all") }
+    val filtered = remember(recents, query, filter) {
+        recents.filter { r ->
+            (filter == "all" || r.kind == filter) &&
+                (query.isBlank() || r.peerLabel.contains(query, ignoreCase = true) || r.peer.contains(query, ignoreCase = true))
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .statusBarsPadding()
+            .padding(horizontal = 20.dp)
+            .padding(top = 14.dp, bottom = 104.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("Calls", color = NominoInk, fontSize = 28.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.6).sp)
+            IconButton(onClick = onRefresh) {
+                Icon(Icons.Rounded.Refresh, contentDescription = "Refresh", tint = NominoInk)
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it },
+            singleLine = true,
+            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = NominoMute) },
+            placeholder = { Text("Search for ID or @", color = NominoMute) },
+            shape = CircleShape,
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedContainerColor = NominoSurface,
+                unfocusedContainerColor = NominoSurface,
+                focusedBorderColor = NominoBrand,
+                unfocusedBorderColor = NominoBorder,
+            ),
+            modifier = Modifier.fillMaxWidth(),
+        )
+
+        Spacer(Modifier.height(12.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("all", "outgoing", "incoming", "missed").forEach { key ->
+                val selected = filter == key
+                Surface(
+                    onClick = { filter = key },
+                    shape = CircleShape,
+                    color = if (selected) NominoInk else NominoSurface,
+                    border = if (selected) null else BorderStroke(1.dp, NominoBorder),
+                ) {
+                    Text(
+                        text = key.replaceFirstChar { it.uppercase() },
+                        color = if (selected) Color.White else NominoBody,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                    )
                 }
             }
         }
 
-        // Sculpted Nomino Voice Pass Card
-        item {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(
-                        Brush.linearGradient(
-                            colors = listOf(
-                                Color(0xFF4B86F2),
-                                Color(0xFF2563EB),
-                                Color(0xFF193E9C),
-                            ),
-                        ),
-                    )
-                    .clickable(onClick = onCopyId)
-                    .padding(22.dp),
+        Spacer(Modifier.height(16.dp))
+
+        if (filtered.isEmpty()) {
+            Surface(
+                shape = RoundedCornerShape(22.dp),
+                color = NominoSurface,
+                border = BorderStroke(1.dp, NominoBorder),
+                modifier = Modifier.fillMaxWidth(),
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                Text(
+                    text = "No calls match this filter yet.",
+                    color = NominoMute,
+                    fontSize = 14.sp,
+                    modifier = Modifier.padding(28.dp),
+                )
+            }
+        } else {
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                items(filtered, key = { it.id }) { item ->
+                    RecentCallRow(recent = item, onCallBack = { onCallBack(item) })
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Tab 3: Cards & Wallet — houses Nomino Voice Pass, Call Escrow (lock USDC once before calling),
+ * Wallet Balance + Circle Faucet, and Settlement Activity.
+ */
+@Composable
+private fun CardsTab(
+    account: NominoAccount,
+    balanceUsdc: Double?,
+    balanceRefreshing: Boolean,
+    lockedEscrowUsdc: Double,
+    escrowLockBusy: Boolean,
+    inActiveCall: Boolean,
+    recents: List<NominoRecent>,
+    onRefreshBalance: () -> Unit,
+    onLockEscrow: (Double) -> Unit,
+    onReleaseEscrow: () -> Unit,
+    onOpenFaucet: () -> Unit,
+) {
+    val clipboard = LocalClipboardManager.current
+    var copiedAddr by remember { mutableStateOf(false) }
+    var copiedId by remember { mutableStateOf(false) }
+
+    LaunchedEffect(copiedAddr) {
+        if (copiedAddr) {
+            delay(1800)
+            copiedAddr = false
+        }
+    }
+    LaunchedEffect(copiedId) {
+        if (copiedId) {
+            delay(1800)
+            copiedId = false
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .statusBarsPadding()
+            .padding(horizontal = 20.dp)
+            .padding(top = 14.dp, bottom = 120.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("Cards", color = NominoInk, fontSize = 28.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.6).sp)
+            SpinningRefreshIcon(
+                refreshing = balanceRefreshing,
+                tint = NominoBrand,
+                onClick = onRefreshBalance,
+            )
+        }
+
+        // 1. Sculpted Cobalt Nomino Voice Pass (Numeric ID — moved here!)
+        SculptedVoicePass(
+            formattedId = account.formattedId,
+            handleLabel = account.handleLabel,
+            rateLabel = "Default rate · ${account.ratePerMinLabel}",
+            copied = copiedId,
+            onClick = {
+                clipboard.setText(AnnotatedString(account.nominoId))
+                copiedId = true
+            },
+        )
+
+        // 2. Call Escrow Card (Lock USDC once before calling — moved here!)
+        CallEscrowPanel(
+            balanceUsdc = balanceUsdc,
+            lockedUsdc = lockedEscrowUsdc,
+            busy = escrowLockBusy,
+            inActiveCall = inActiveCall,
+            onLock = onLockEscrow,
+            onRelease = onReleaseEscrow,
+        )
+
+        // 3. Wallet Balance & Funding Card
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = NominoInk,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(modifier = Modifier.padding(22.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("WALLET BALANCE", color = NominoMint, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp)
+                    Surface(
+                        onClick = onRefreshBalance,
+                        shape = CircleShape,
+                        color = Color.White.copy(alpha = 0.12f),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Icon(Icons.Rounded.Refresh, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
+                            Text(if (balanceRefreshing) "Syncing…" else "Reload", color = Color.White, fontSize = 11.5.sp)
+                        }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = "${balanceUsdc?.let { String.format("%.2f", it) } ?: "—"} USDC",
+                    color = Color.White,
+                    fontSize = 34.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = (-1).sp,
+                )
+                Spacer(Modifier.height(12.dp))
+
+                Surface(
+                    onClick = {
+                        account.address?.let {
+                            clipboard.setText(AnnotatedString(it))
+                            copiedAddr = true
+                        }
+                    },
+                    shape = CircleShape,
+                    color = Color.White.copy(alpha = 0.1f),
+                ) {
                     Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = shortAddress(account.address),
+                            color = Color.White,
+                            fontSize = 13.sp,
+                            fontFamily = FontFamily.Monospace,
+                        )
+                        Icon(
+                            imageVector = if (copiedAddr) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
+                            contentDescription = "Copy address",
+                            tint = NominoMint,
+                            modifier = Modifier.size(15.dp),
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(16.dp))
+                Button(
+                    onClick = {
+                        account.address?.let { clipboard.setText(AnnotatedString(it)) }
+                        onOpenFaucet()
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp),
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(containerColor = NominoMint, contentColor = Color(0xFF0A261B)),
+                ) {
+                    Text("Fund wallet (Free test USDC)", fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+
+        // 4. Settlement Activity
+        Surface(
+            shape = RoundedCornerShape(22.dp),
+            color = NominoSurface,
+            border = BorderStroke(1.dp, NominoBorder),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(modifier = Modifier.padding(18.dp)) {
+                Text("Settlement Activity", color = NominoInk, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(12.dp))
+                val paid = recents.filter { it.amountUsdc > 0.0 }
+                if (paid.isEmpty()) {
+                    Text(
+                        text = "No paid call settlements yet. Saved contact calls stay free.",
+                        color = NominoMute,
+                        fontSize = 13.sp,
+                    )
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        paid.forEach { r ->
+                            RecentCallRow(recent = r, onCallBack = {})
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Tab 4: Dedicated Saved Contacts Page (paired with Floating "+" icon to save a new contact!).
+ */
+@Composable
+private fun ContactsTab(
+    contacts: List<NominoContact>,
+    onAddContactClick: () -> Unit,
+    onRemoveContact: (String) -> Unit,
+    onCallContact: (NominoContact) -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .statusBarsPadding()
+            .padding(horizontal = 20.dp)
+            .padding(top = 14.dp, bottom = 156.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column {
+                Text("Saved Contacts", color = NominoInk, fontSize = 28.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.6).sp)
+                Text("Free peer-to-peer calls · Live online status", color = NominoMute, fontSize = 13.sp)
+            }
+            Surface(
+                shape = CircleShape,
+                color = NominoMintSoft,
+            ) {
+                Text(
+                    text = "${contacts.size} saved",
+                    color = NominoGood,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                )
+            }
+        }
+
+        if (contacts.isEmpty()) {
+            Surface(
+                onClick = onAddContactClick,
+                shape = RoundedCornerShape(22.dp),
+                color = NominoSurface,
+                border = BorderStroke(1.dp, NominoBorder),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(28.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text("No saved contacts yet", color = NominoInk, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        "Tap the + button below to save a friend by their Nomino ID or @username for free calls.",
+                        color = NominoMute,
+                        fontSize = 13.5.sp,
+                    )
+                }
+            }
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                contacts.forEach { contact ->
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = NominoSurface,
+                        border = BorderStroke(1.dp, NominoBorder),
                         modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onCallContact(contact) }
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            PeerAvatar(
+                                name = contact.title,
+                                avatarUrl = contact.avatarUrl,
+                                size = 46.dp,
+                                online = contact.online,
+                                onlineBorderColor = NominoSurface,
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(contact.title, color = NominoInk, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                ) {
+                                    Text(contact.subtitle, color = NominoMute, fontSize = 12.sp)
+                                    if (contact.online) {
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = NominoMintSoft,
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(6.dp)
+                                                        .clip(CircleShape)
+                                                        .background(Color(0xFF10B981)),
+                                                )
+                                                Text("Active now", color = NominoGood, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
+                                            }
+                                        }
+                                    } else {
+                                        Text("· Offline", color = NominoMute, fontSize = 11.5.sp)
+                                    }
+                                }
+                            }
+                            IconButton(onClick = { onCallContact(contact) }) {
+                                Icon(Icons.Rounded.Call, contentDescription = "Call", tint = NominoBrand, modifier = Modifier.size(20.dp))
+                            }
+                            IconButton(onClick = { onRemoveContact(contact.nominoId) }) {
+                                Icon(Icons.Rounded.DeleteOutline, contentDescription = "Remove", tint = NominoBad, modifier = Modifier.size(20.dp))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Account, Copy ID & Settings Modal Sheet — opened by tapping @handle or ZV avatar in the top header.
+ * Includes Profile Photo settings, Copy Numeric ID, Display Name, and "Are you sure?" Sign-out confirmation!
+ */
+@Composable
+private fun AccountSettingsSheetContent(
+    account: NominoAccount,
+    onPickProfilePhoto: () -> Unit,
+    onSaveProfile: (displayName: String, ratePerSecond: String?) -> Unit,
+    onReplayOnboarding: () -> Unit,
+    onSignOut: () -> Unit,
+    onClose: () -> Unit,
+) {
+    val clipboard = LocalClipboardManager.current
+    var displayName by remember(account.displayName) { mutableStateOf(account.displayName.orEmpty()) }
+    var copiedId by remember { mutableStateOf(false) }
+    var confirmSignOut by remember { mutableStateOf(false) }
+
+    LaunchedEffect(copiedId) {
+        if (copiedId) {
+            delay(1800)
+            copiedId = false
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .navigationBarsPadding()
+            .padding(horizontal = 22.dp)
+            .padding(bottom = 26.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("Account & Settings", color = NominoInk, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            IconButton(onClick = onClose) {
+                Icon(Icons.Rounded.Close, contentDescription = "Close", tint = NominoInk)
+            }
+        }
+
+        // Identity & Copy Numeric ID Card
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = NominoCanvas,
+            border = BorderStroke(1.dp, NominoBorder),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    modifier = Modifier.silkClickable(onClick = onPickProfilePhoto),
+                ) {
+                    Box {
+                        PeerAvatar(
+                            name = account.displayTitle,
+                            avatarUrl = account.avatarUrl,
+                            size = 62.dp,
+                            online = true,
+                            onlineBorderColor = NominoCanvas,
+                        )
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .size(22.dp)
+                                .clip(CircleShape)
+                                .background(NominoInk),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(Icons.Rounded.CameraAlt, contentDescription = "Change photo", tint = Color.White, modifier = Modifier.size(12.dp))
+                        }
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(account.handleLabel, color = NominoInk, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            text = if (account.avatarUrl != null) "Tap photo to update" else "Add profile photo",
+                            color = NominoBrand,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
+
+                // Copy Numeric Nomino ID row
+                Surface(
+                    onClick = {
+                        clipboard.setText(AnnotatedString(account.nominoId))
+                        copiedId = true
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    color = NominoSurface,
+                    border = BorderStroke(1.dp, NominoBorder),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
-                            text = "NOMINO VOICE PASS",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            letterSpacing = 1.2.sp,
-                            color = NominoWhite.copy(alpha = 0.85f),
-                        )
-                        Surface(
-                            shape = RoundedCornerShape(999.dp),
-                            color = NominoWhite.copy(alpha = 0.16f),
-                        ) {
+                        Column {
+                            Text("Nomino ID", color = NominoMute, fontSize = 11.sp)
+                            Text(account.formattedId, color = NominoInk, fontSize = 14.5.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Icon(
+                                imageVector = if (copiedId) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
+                                contentDescription = "Copy ID",
+                                tint = if (copiedId) NominoGood else NominoBrand,
+                                modifier = Modifier.size(16.dp),
+                            )
                             Text(
-                                text = "Arc Testnet",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = NominoWhite,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                text = if (copiedId) "Copied" else "Copy ID",
+                                color = if (copiedId) NominoGood else NominoBrand,
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.SemiBold,
                             )
                         }
                     }
+                }
+            }
+        }
 
+        // Settings Section (Display name, Save, Onboarding preview, Sign out with "Are you sure?")
+        Text("Settings", color = NominoMute, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+
+        OutlinedTextField(
+            value = displayName,
+            onValueChange = { displayName = it },
+            label = { Text("Display name") },
+            singleLine = true,
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier.fillMaxWidth(),
+        )
+
+        Button(
+            onClick = { onSaveProfile(displayName, account.ratePerSecond) },
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp),
+            shape = CircleShape,
+            colors = ButtonDefaults.buttonColors(containerColor = NominoInk, contentColor = Color.White),
+        ) {
+            Text("Save settings", fontWeight = FontWeight.SemiBold)
+        }
+
+        OutlinedButton(
+            onClick = onReplayOnboarding,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp),
+            shape = CircleShape,
+            border = BorderStroke(1.dp, NominoBorder),
+        ) {
+            Icon(Icons.Rounded.Replay, contentDescription = null, tint = NominoInk, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("Preview onboarding", color = NominoInk, fontWeight = FontWeight.Medium)
+        }
+
+        // Sign Out + Smooth Animated "Are you sure?" Confirmation
+        AnimatedVisibility(
+            visible = !confirmSignOut,
+            enter = fadeIn(tween(380, easing = SilkEasing)),
+            exit = fadeOut(tween(240)),
+        ) {
+            OutlinedButton(
+                onClick = { confirmSignOut = true },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp),
+                shape = CircleShape,
+                border = BorderStroke(1.dp, NominoBad.copy(alpha = 0.35f)),
+                colors = ButtonDefaults.outlinedButtonColors(containerColor = NominoBadSoft, contentColor = NominoBad),
+            ) {
+                Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Sign out", fontWeight = FontWeight.SemiBold)
+            }
+        }
+
+        AnimatedVisibility(
+            visible = confirmSignOut,
+            enter = fadeIn(tween(420, easing = SilkEasing)) + expandVertically(tween(480, easing = SilkEasing)),
+            exit = fadeOut(tween(240)) + shrinkVertically(tween(320)),
+        ) {
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = NominoBadSoft,
+                border = BorderStroke(1.dp, NominoBad.copy(alpha = 0.35f)),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        text = "Are you sure you want to sign out?",
+                        color = NominoBad,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        text = "You will stop receiving incoming Nomino calls on this device until you sign back in.",
+                        color = NominoBad.copy(alpha = 0.82f),
+                        fontSize = 12.5.sp,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(
+                            onClick = { confirmSignOut = false },
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(46.dp),
+                            shape = CircleShape,
+                            border = BorderStroke(1.dp, NominoBorder),
+                            colors = ButtonDefaults.outlinedButtonColors(containerColor = Color.White, contentColor = NominoInk),
+                        ) {
+                            Text("Cancel", fontWeight = FontWeight.SemiBold)
+                        }
+                        Button(
+                            onClick = onSignOut,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(46.dp),
+                            shape = CircleShape,
+                            colors = ButtonDefaults.buttonColors(containerColor = NominoBad, contentColor = Color.White),
+                        ) {
+                            Text("Yes, sign out", fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Save New Contact Bottom Sheet — searches real Nomino accounts by @username or 12-digit ID,
+ * displays their real synced profile photo + live Online status (or "User not available"), then saves!
+ */
+@Composable
+private fun AddContactSheetContent(
+    query: String,
+    loading: Boolean,
+    lookup: io.nomino.app.data.UserLookupResult?,
+    onQueryChange: (String) -> Unit,
+    onAddContact: (String) -> Unit,
+    onClose: () -> Unit,
+) {
+    val notAvailable = !loading && lookup != null && !lookup.exists
+    val isSelf = !loading && lookup?.isSelf == true
+    val alreadySaved = !loading && lookup?.exists == true && lookup.isContact
+    val canSave = !loading && lookup != null && lookup.exists && !lookup.isSelf && !lookup.isContact
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(horizontal = 22.dp)
+            .padding(bottom = 26.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("Save new contact", color = NominoInk, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            IconButton(onClick = onClose) {
+                Icon(Icons.Rounded.Close, contentDescription = "Close", tint = NominoInk)
+            }
+        }
+        Text(
+            text = "Find anyone on Nomino by their 12-digit ID or @username for free calls.",
+            color = NominoMute,
+            fontSize = 13.5.sp,
+        )
+        OutlinedTextField(
+            value = query,
+            onValueChange = onQueryChange,
+            singleLine = true,
+            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = NominoMute) },
+            placeholder = { Text("Search for ID or @") },
+            shape = RoundedCornerShape(16.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = NominoBrand,
+                unfocusedBorderColor = NominoBorder,
+            ),
+            modifier = Modifier.fillMaxWidth(),
+        )
+
+        // Live Database Account Search Result (Photo + Online Status or "User not available")
+        when {
+            loading -> {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(NominoCanvas)
+                        .padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = NominoBrand)
+                    Text("Searching Nomino accounts…", color = NominoMute, fontSize = 13.5.sp)
+                }
+            }
+
+            notAvailable -> {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = NominoBadSoft,
+                    border = BorderStroke(1.dp, NominoBad.copy(alpha = 0.25f)),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        Text("User not available", color = NominoBad, fontSize = 14.5.sp, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            "No Nomino account matches \"${query.trim()}\". Check the ID or @username.",
+                            color = NominoBad.copy(alpha = 0.85f),
+                            fontSize = 12.5.sp,
+                        )
+                    }
+                }
+            }
+
+            isSelf -> {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(NominoCanvas)
+                        .padding(14.dp),
+                ) {
+                    Text("That is your own Nomino account.", color = NominoMute, fontSize = 13.sp)
+                }
+            }
+
+            lookup != null && lookup.exists -> {
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = NominoCanvas,
+                    border = BorderStroke(1.dp, if (lookup.online) NominoMint else NominoBorder),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
                     Row(
+                        modifier = Modifier.padding(14.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(width = 36.dp, height = 26.dp)
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(Brush.linearGradient(listOf(NominoCream, NominoGold))),
+                        PeerAvatar(
+                            name = lookup.title,
+                            avatarUrl = lookup.avatarUrl,
+                            size = 46.dp,
+                            online = lookup.online,
+                            onlineBorderColor = NominoCanvas,
                         )
-                        Text(
-                            text = formatNominoId(account.nominoId),
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            letterSpacing = 0.6.sp,
-                            color = NominoWhite,
-                        )
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.Bottom,
-                    ) {
-                        Column {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(lookup.title, color = NominoInk, fontSize = 15.5.sp, fontWeight = FontWeight.Bold)
                             Text(
-                                text = formatUsdcPerMinute(account.ratePerSecond),
+                                text = if (alreadySaved) {
+                                    "Already in Saved Contacts"
+                                } else {
+                                    "${if (lookup.online) "Online now" else "Offline"} · Verified Nomino account"
+                                },
+                                color = if (lookup.online || alreadySaved) NominoGood else NominoMute,
                                 fontSize = 12.sp,
-                                color = NominoWhite.copy(alpha = 0.78f),
-                            )
-                            Text(
-                                text = handleLabel,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = NominoWhite,
-                            )
-                        }
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.ContentCopy,
-                                contentDescription = "Copy ID",
-                                tint = NominoMint,
-                                modifier = Modifier.size(15.dp),
-                            )
-                            Text(
-                                text = "Tap to copy ID",
-                                fontSize = 11.sp,
-                                color = NominoMint,
                                 fontWeight = FontWeight.Medium,
                             )
                         }
@@ -471,94 +1966,264 @@ private fun HomeTabContent(
             }
         }
 
-        // Balance & Calls Summary Bento Row
-        item {
+        Button(
+            onClick = {
+                val dest = lookup?.nominoId ?: query.trim()
+                if (dest.isNotBlank()) onAddContact(dest)
+            },
+            enabled = canSave,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(52.dp),
+            shape = CircleShape,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = NominoInk,
+                contentColor = Color.White,
+                disabledContainerColor = NominoChip,
+                disabledContentColor = NominoMute,
+            ),
+        ) {
+            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(19.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = when {
+                    notAvailable -> "User not available"
+                    alreadySaved -> "Already saved"
+                    canSave && lookup != null -> "Save ${lookup.title}"
+                    else -> "Search for ID or @"
+                },
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
+    }
+}
+
+/**
+ * DB-Verified Dial Sheet — checks every searched username / Nomino ID live against Supabase Postgres,
+ * shows "User not available" if absent, and displays real synced Profile Photo + Live Online status if found.
+ */
+@Composable
+private fun DialSheetContent(
+    state: NominoUiState,
+    contacts: List<NominoContact>,
+    onQueryChange: (String) -> Unit,
+    onLockEscrow: (Double) -> Unit,
+    onClose: () -> Unit,
+    onStartCall: (target: String, peerName: String?, peerAvatar: String?, budgetUsdc: Double, isFree: Boolean, ratePerSec: Long) -> Unit,
+) {
+    var budgetUsdc by remember(state.lockedEscrowUsdc) {
+        mutableStateOf(if (state.lockedEscrowUsdc > 0.0) state.lockedEscrowUsdc else 10.0)
+    }
+    val lookup = state.lookupResult
+    val notAvailable = !state.lookupLoading && lookup != null && !lookup.exists
+    val isSelf = !state.lookupLoading && lookup?.isSelf == true
+    val foundValid = !state.lookupLoading && lookup != null && lookup.exists && !lookup.isSelf
+    val hasPreLockedEscrow = state.lockedEscrowUsdc > 0.0
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(horizontal = 22.dp)
+            .padding(bottom = 26.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("New call", color = NominoInk, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+            IconButton(onClick = onClose) {
+                Icon(Icons.Rounded.Close, contentDescription = "Close", tint = NominoInk)
+            }
+        }
+
+        // Pre-call Escrow Bar right inside New Call
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = if (hasPreLockedEscrow) NominoMintSoft.copy(alpha = 0.55f) else NominoCanvas,
+            border = BorderStroke(1.dp, if (hasPreLockedEscrow) NominoMint else NominoBorder),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = NominoWhite,
-                    border = BorderStroke(1.dp, NominoHair),
-                    modifier = Modifier.weight(1f),
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Text("Wallet Balance", fontSize = 12.sp, color = NominoMute)
-                        Spacer(Modifier.height(6.dp))
+                    Icon(
+                        imageVector = Icons.Rounded.Lock,
+                        contentDescription = null,
+                        tint = if (hasPreLockedEscrow) NominoGood else NominoBrand,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Column {
                         Text(
-                            text = balanceLabel,
-                            fontSize = 20.sp,
-                            fontWeight = FontWeight.SemiBold,
+                            text = if (hasPreLockedEscrow) {
+                                String.format("%.2f USDC locked in escrow", state.lockedEscrowUsdc)
+                            } else {
+                                "Call Escrow · 0.00 USDC locked"
+                            },
                             color = NominoInk,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
                         )
-                        Spacer(Modifier.height(4.dp))
-                        Text("Arc Testnet USDC", fontSize = 11.sp, color = NominoGood, fontWeight = FontWeight.Medium)
+                        Text(
+                            text = if (hasPreLockedEscrow) "Ready for instant paid calls" else "Lock USDC once before dialing",
+                            color = NominoMute,
+                            fontSize = 11.sp,
+                        )
                     }
                 }
-                Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = NominoWhite,
-                    border = BorderStroke(1.dp, NominoHair),
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Text("Saved Contacts", fontSize = 12.sp, color = NominoMute)
-                        Spacer(Modifier.height(6.dp))
+                if (!hasPreLockedEscrow) {
+                    Surface(
+                        onClick = { onLockEscrow(budgetUsdc) },
+                        shape = CircleShape,
+                        color = NominoInk,
+                    ) {
                         Text(
-                            text = "${contacts.size}",
-                            fontSize = 20.sp,
+                            text = "Lock ${budgetUsdc.toInt()} USDC",
+                            color = Color.White,
+                            fontSize = 11.5.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = NominoInk,
+                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
                         )
-                        Spacer(Modifier.height(4.dp))
-                        Text("Always free calls", fontSize = 11.sp, color = NominoBrand, fontWeight = FontWeight.Medium)
                     }
                 }
             }
         }
 
-        // Saved Contacts Quick-Dial Strip
-        if (contacts.isNotEmpty()) {
-            item {
-                Text(
-                    text = "Quick dial",
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = NominoInk,
-                )
-                Spacer(Modifier.height(10.dp))
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    items(contacts, key = { it.nominoId }) { c ->
-                        val title = c.displayName ?: c.handle?.let { "@$it" } ?: c.nominoId
-                        Surface(
-                            shape = RoundedCornerShape(18.dp),
-                            color = NominoWhite,
-                            border = BorderStroke(1.dp, NominoHair),
-                            modifier = Modifier.clickable { onQuickDial(c.nominoId) },
+        OutlinedTextField(
+            value = state.lookupQuery,
+            onValueChange = onQueryChange,
+            singleLine = true,
+            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = NominoMute, modifier = Modifier.size(20.dp)) },
+            placeholder = { Text("Search for ID or @") },
+            shape = RoundedCornerShape(18.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = NominoBrand,
+                unfocusedBorderColor = NominoBorder,
+            ),
+            modifier = Modifier.fillMaxWidth(),
+        )
+
+        // Live Database Lookup Verdict Card
+        when {
+            state.lookupLoading -> {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(NominoCanvas)
+                        .padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = NominoBrand)
+                    Text("Checking Nomino directory…", color = NominoMute, fontSize = 13.5.sp)
+                }
+            }
+
+            notAvailable -> {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = NominoBadSoft,
+                    border = BorderStroke(1.dp, NominoBad.copy(alpha = 0.25f)),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        Text("User not available", color = NominoBad, fontSize = 14.5.sp, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            "No Nomino account matches \"${state.lookupQuery.trim()}\". Check the spelling and try again.",
+                            color = NominoBad.copy(alpha = 0.85f),
+                            fontSize = 12.5.sp,
+                        )
+                    }
+                }
+            }
+
+            isSelf -> {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(NominoCanvas)
+                        .padding(14.dp),
+                ) {
+                    Text("That is your own Nomino account.", color = NominoMute, fontSize = 13.sp)
+                }
+            }
+
+            foundValid && lookup != null -> {
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = NominoCanvas,
+                    border = BorderStroke(1.dp, if (lookup.online) NominoMint else NominoBorder),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.weight(1f),
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(34.dp)
-                                        .clip(CircleShape)
-                                        .background(NominoGoodSoft),
-                                    contentAlignment = Alignment.Center,
+                            PeerAvatar(
+                                name = lookup.title,
+                                avatarUrl = lookup.avatarUrl,
+                                size = 46.dp,
+                                online = lookup.online,
+                                onlineBorderColor = NominoCanvas,
+                            )
+                            Column {
+                                Text(lookup.title, color = NominoInk, fontSize = 15.5.sp, fontWeight = FontWeight.Bold)
+                                Text(
+                                    text = "${if (lookup.online) "Online now" else "Offline"} · ${if (lookup.isContact) "Free contact" else "Per-second USDC"}",
+                                    color = if (lookup.online) NominoGood else NominoMute,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                            }
+                        }
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(lookup.ratePerMinFormatted, color = NominoInk, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                            Text("USDC/min", color = NominoMute, fontSize = 11.sp)
+                        }
+                    }
+                }
+
+                // Escrow budget chips for paid calls
+                if (!lookup.isContact) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("Escrow budget", color = NominoBody, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(5.0, 10.0, 20.0).forEach { chip ->
+                                val selected = budgetUsdc == chip
+                                Surface(
+                                    onClick = { budgetUsdc = chip },
+                                    shape = CircleShape,
+                                    color = if (selected) NominoInk else NominoChip,
                                 ) {
                                     Text(
-                                        text = title.removePrefix("@").take(2).uppercase(),
+                                        text = "${chip.toInt()} USDC",
+                                        color = if (selected) Color.White else NominoInk,
                                         fontSize = 12.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = NominoGood,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                                     )
-                                }
-                                Column {
-                                    Text(title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = NominoInk)
-                                    Text("Saved · Free", fontSize = 11.sp, color = NominoGood)
                                 }
                             }
                         }
@@ -567,639 +2232,393 @@ private fun HomeTabContent(
             }
         }
 
-        // Recent Calls Preview
-        item {
-            Text(
-                text = "Recent calls",
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = NominoInk,
-            )
-        }
-
-        if (recents.isEmpty()) {
-            item {
-                Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = NominoWhite,
-                    border = BorderStroke(1.dp, NominoHair),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Column(modifier = Modifier.padding(20.dp)) {
-                        Text("No calls yet", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = NominoInk)
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            "Tap the call button below to dial any @handle or 12-character Nomino ID.",
-                            fontSize = 13.sp,
-                            color = NominoMute,
-                        )
-                    }
-                }
-            }
-        } else {
-            items(recents.take(6), key = { it.id }) { recent ->
-                RecentCallRow(recent = recent, onClick = { onQuickDial(recent.peer) })
-            }
-        }
-
-        item { Spacer(Modifier.height(72.dp)) }
-    }
-}
-
-@Composable
-private fun CallsTabContent(
-    modifier: Modifier,
-    recents: List<NominoRecent>,
-    onDial: (String) -> Unit,
-) {
-    var query by remember { mutableStateOf("") }
-    var filter by remember { mutableStateOf("all") }
-
-    val filtered = remember(recents, query, filter) {
-        recents.filter { r ->
-            val completed = r.reason == "completed" || r.seconds > 0
-            val kind = if (completed) r.direction else "missed"
-            val filterOk = filter == "all" || kind == filter
-            val queryOk = query.isBlank() || r.peer.contains(query.trim(), ignoreCase = true)
-            filterOk && queryOk
-        }
-    }
-
-    LazyColumn(
-        modifier = modifier
-            .fillMaxSize()
-            .statusBarsPadding(),
-        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 18.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        item {
-            Text("Calls", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = NominoInk)
-        }
-        item {
-            OutlinedTextField(
-                value = query,
-                onValueChange = { query = it },
-                singleLine = true,
-                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = NominoMute) },
-                placeholder = { Text("Search @handle or Nomino ID", color = NominoMute) },
-                shape = RoundedCornerShape(16.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = NominoBrand,
-                    unfocusedBorderColor = NominoHair,
-                    focusedContainerColor = NominoWhite,
-                    unfocusedContainerColor = NominoWhite,
-                ),
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("all" to "All", "outgoing" to "Outgoing", "incoming" to "Incoming", "missed" to "Missed")
-                    .forEach { (key, label) ->
-                        val active = filter == key
-                        Surface(
-                            shape = RoundedCornerShape(999.dp),
-                            color = if (active) NominoInk else NominoWhite,
-                            border = BorderStroke(1.dp, if (active) NominoInk else NominoHair),
-                            modifier = Modifier.clickable { filter = key },
-                        ) {
-                            Text(
-                                text = label,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = if (active) NominoWhite else NominoBody,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                            )
-                        }
-                    }
-            }
-        }
-        if (filtered.isEmpty()) {
-            item {
-                Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = NominoWhite,
-                    border = BorderStroke(1.dp, NominoHair),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(
-                        text = "No matching calls found.",
-                        fontSize = 14.sp,
-                        color = NominoMute,
-                        modifier = Modifier.padding(20.dp),
-                    )
-                }
-            }
-        } else {
-            items(filtered, key = { it.id }) { recent ->
-                RecentCallRow(recent = recent, onClick = { onDial(recent.peer) })
-            }
-        }
-        item { Spacer(Modifier.height(72.dp)) }
-    }
-}
-
-@Composable
-private fun WalletTabContent(
-    modifier: Modifier,
-    account: NominoAccount,
-    balanceUsdc: Double?,
-    recents: List<NominoRecent>,
-    onCopyAddress: () -> Unit,
-    onOpenFaucet: () -> Unit,
-    onRefresh: () -> Unit,
-) {
-    LazyColumn(
-        modifier = modifier
-            .fillMaxSize()
-            .statusBarsPadding(),
-        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 18.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("Wallet", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = NominoInk)
-                IconButton(
-                    onClick = onRefresh,
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(NominoWhite),
-                ) {
-                    Icon(Icons.Rounded.Refresh, contentDescription = "Refresh balance", tint = NominoInk)
-                }
-            }
-        }
-
-        item {
-            Surface(
-                shape = RoundedCornerShape(24.dp),
-                color = NominoInkDeep,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Column(modifier = Modifier.padding(22.dp)) {
-                    Text("Arc Testnet USDC", fontSize = 12.sp, color = NominoMint, fontWeight = FontWeight.Medium)
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        text = balanceUsdc?.let { String.format("%.2f USDC", it) } ?: "0.00 USDC",
-                        fontSize = 34.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = NominoWhite,
-                    )
-                    Spacer(Modifier.height(14.dp))
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = NominoWhite.copy(alpha = 0.10f),
-                        modifier = Modifier.clickable(onClick = onCopyAddress),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Text(
-                                text = shortAddress(account.address),
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 13.sp,
-                                color = NominoWhite,
-                            )
-                            Icon(
-                                imageVector = Icons.Rounded.ContentCopy,
-                                contentDescription = "Copy address",
-                                tint = NominoMint,
-                                modifier = Modifier.size(15.dp),
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(18.dp))
-                    Button(
-                        onClick = onOpenFaucet,
-                        shape = RoundedCornerShape(999.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = NominoMint,
-                            contentColor = NominoInkDeep,
-                        ),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text("Get Test USDC (Circle Faucet)", fontWeight = FontWeight.SemiBold)
-                        Spacer(Modifier.width(6.dp))
-                        Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
-                    }
-                }
-            }
-        }
-
-        item {
-            Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = NominoWhite,
-                border = BorderStroke(1.dp, NominoHair),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Non-custodial settlement", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = NominoInk)
-                    Text(
-                        "Nomino never holds your balance. Metered voice calls settle per second directly on Arc Testnet, and unused escrow returns automatically.",
-                        fontSize = 13.sp,
-                        lineHeight = 19.sp,
-                        color = NominoBody,
-                    )
-                }
-            }
-        }
-
-        if (recents.isNotEmpty()) {
-            item {
-                Text("Settlement activity", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = NominoInk)
-            }
-            items(recents.take(10), key = { "w-${it.id}" }) { r ->
-                RecentCallRow(recent = r, onClick = {})
-            }
-        }
-        item { Spacer(Modifier.height(72.dp)) }
-    }
-}
-
-@Composable
-private fun RecentCallRow(recent: NominoRecent, onClick: () -> Unit) {
-    val completed = recent.reason == "completed" || recent.seconds > 0
-    val icon = when {
-        !completed -> Icons.Rounded.CallMissed
-        recent.direction == "incoming" -> Icons.Rounded.CallReceived
-        else -> Icons.Rounded.CallMade
-    }
-    val tint = when {
-        !completed -> NominoBad
-        recent.direction == "incoming" -> NominoGood
-        else -> NominoBrand
-    }
-    val bg = when {
-        !completed -> NominoBadSoft
-        recent.direction == "incoming" -> NominoGoodSoft
-        else -> NominoBrandSoft
-    }
-
-    Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = NominoWhite,
-        border = BorderStroke(1.dp, NominoHair),
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick),
-    ) {
-        Row(
-            modifier = Modifier.padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .background(bg),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(19.dp))
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = recent.peer,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = NominoInk,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = if (completed) "${recent.direction.replaceFirstChar { it.uppercase() }} · ${formatDuration(recent.seconds)}" else recent.reason,
-                    fontSize = 12.sp,
-                    color = NominoMute,
-                )
-            }
-            Text(
-                text = if ((recent.amount.toLongOrNull() ?: 0L) > 0L) {
-                    String.format("%.4f USDC", recent.amount.toDouble() / 1_000_000.0)
-                } else {
-                    "Free"
-                },
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = if ((recent.amount.toLongOrNull() ?: 0L) > 0L) NominoInk else NominoGood,
-            )
-        }
-    }
-}
-
-@Composable
-private fun DialBottomSheetContent(
-    initialTarget: String,
-    contacts: List<NominoContact>,
-    preview: io.nomino.app.data.CreatorPreview?,
-    lookupBusy: Boolean,
-    onLookup: (String) -> Unit,
-    onCall: (String, Boolean, String) -> Unit,
-) {
-    var target by remember(initialTarget) { mutableStateOf(initialTarget) }
-    val isContact = contacts.any {
-        it.nominoId.equals(target.trim(), ignoreCase = true) ||
-            ("@" + (it.handle ?: "")).equals(target.trim(), ignoreCase = true)
-    }
-
-    LaunchedEffect(target) {
-        if (target.trim().startsWith("@") && target.trim().length >= 4) {
-            onLookup(target.trim())
-        }
-    }
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .navigationBarsPadding()
-            .padding(horizontal = 24.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        Text("Start a call", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = NominoInk)
-        OutlinedTextField(
-            value = target,
-            onValueChange = { target = it },
-            singleLine = true,
-            placeholder = { Text("@handle or XXXX-XXXX-XXXX", color = NominoMute) },
-            shape = RoundedCornerShape(16.dp),
-            modifier = Modifier.fillMaxWidth(),
-        )
-
-        if (isContact) {
-            Surface(shape = RoundedCornerShape(14.dp), color = NominoGoodSoft, modifier = Modifier.fillMaxWidth()) {
-                Text(
-                    "Saved contact · Free encrypted voice call",
-                    color = NominoGood,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(14.dp),
-                )
-            }
-        } else if (preview != null) {
-            Surface(shape = RoundedCornerShape(14.dp), color = NominoBrandSoft, modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(14.dp)) {
-                    Text("@${preview.handle}", fontWeight = FontWeight.SemiBold, color = NominoInk)
-                    Text(
-                        "Rate: ${formatUsdcPerMinute(preview.ratePerSecond)} · Arc Testnet USDC",
-                        fontSize = 12.sp,
-                        color = NominoBrand,
-                    )
-                }
-            }
-        } else if (lookupBusy) {
-            Text("Checking handle…", fontSize = 12.sp, color = NominoMute)
-        }
-
+        // Start Call CTA
+        val effectiveBudget = if (hasPreLockedEscrow) state.lockedEscrowUsdc else budgetUsdc
         Button(
             onClick = {
-                val rateLabel = if (isContact) "Free" else formatUsdcPerMinute(preview?.ratePerSecond)
-                onCall(target.trim(), isContact, rateLabel)
+                val valid = lookup ?: return@Button
+                val dest = valid.nominoId ?: return@Button
+                onStartCall(
+                    dest,
+                    valid.title,
+                    valid.avatarUrl,
+                    if (valid.isContact) 0.0 else effectiveBudget,
+                    valid.isContact,
+                    valid.ratePerSecond.toLongOrNull() ?: 1L,
+                )
             },
-            enabled = target.trim().length >= 3,
-            shape = RoundedCornerShape(999.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = NominoInk, contentColor = NominoWhite),
+            enabled = foundValid,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(52.dp),
+                .height(54.dp),
+            shape = CircleShape,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = NominoInk,
+                contentColor = Color.White,
+                disabledContainerColor = NominoChip,
+                disabledContentColor = NominoMute,
+            ),
         ) {
-            Icon(Icons.Rounded.Call, contentDescription = null, modifier = Modifier.size(18.dp))
+            Icon(Icons.Rounded.Call, contentDescription = null, modifier = Modifier.size(19.dp))
             Spacer(Modifier.width(8.dp))
-            Text(if (isContact) "Call free now" else "Start encrypted call", fontWeight = FontWeight.SemiBold)
-        }
-        Spacer(Modifier.height(12.dp))
-    }
-}
-
-@Composable
-private fun AccountAndContactsSheetContent(
-    account: NominoAccount,
-    contacts: List<NominoContact>,
-    onCopyId: () -> Unit,
-    onSaveProfile: (String, String) -> Unit,
-    onAddContact: (String) -> Unit,
-    onRemoveContact: (String) -> Unit,
-    onSignOut: () -> Unit,
-) {
-    var displayName by remember(account) { mutableStateOf(account.displayName.orEmpty()) }
-    var rateMin by remember(account) {
-        val currentPerMin = ((account.ratePerSecond?.toDoubleOrNull() ?: 1.0) * 60.0) / 1_000_000.0
-        mutableStateOf(String.format("%.5f", currentPerMin))
-    }
-    var newContact by remember { mutableStateOf("") }
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .navigationBarsPadding()
-            .padding(horizontal = 24.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text("Account & Contacts", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = NominoInk)
-            TextButton(onClick = onCopyId) {
-                Text("Copy ID", color = NominoBrand, fontWeight = FontWeight.SemiBold)
-            }
-        }
-
-        OutlinedTextField(
-            value = displayName,
-            onValueChange = { displayName = it },
-            singleLine = true,
-            label = { Text("Display name") },
-            shape = RoundedCornerShape(14.dp),
-            modifier = Modifier.fillMaxWidth(),
-        )
-        OutlinedTextField(
-            value = rateMin,
-            onValueChange = { rateMin = it },
-            singleLine = true,
-            label = { Text("Incoming call rate (USDC / min)") },
-            shape = RoundedCornerShape(14.dp),
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Button(
-            onClick = { onSaveProfile(displayName, rateMin) },
-            shape = RoundedCornerShape(999.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = NominoInk, contentColor = NominoWhite),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text("Save profile & confirm rate", fontWeight = FontWeight.SemiBold)
-        }
-
-        Spacer(Modifier.height(4.dp))
-        Text("Saved Contacts (Free calls)", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = NominoInk)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            OutlinedTextField(
-                value = newContact,
-                onValueChange = { newContact = it },
-                singleLine = true,
-                placeholder = { Text("@handle or Nomino ID") },
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.weight(1f),
-            )
-            IconButton(
-                onClick = {
-                    if (newContact.isNotBlank()) {
-                        onAddContact(newContact)
-                        newContact = ""
+            Text(
+                text = when {
+                    notAvailable -> "User not available"
+                    foundValid && lookup != null -> {
+                        when {
+                            lookup.isContact -> "Call ${lookup.title} (Free)"
+                            hasPreLockedEscrow -> "Call ${lookup.title} (${state.lockedEscrowUsdc.toInt()} USDC escrow)"
+                            else -> "Lock ${budgetUsdc.toInt()} USDC & Call"
+                        }
                     }
+                    else -> "Enter a verified @handle or ID"
                 },
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(CircleShape)
-                    .background(NominoInk),
-            ) {
-                Icon(Icons.Rounded.PersonAdd, contentDescription = "Add contact", tint = NominoWhite)
-            }
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
         }
 
-        contacts.take(5).forEach { c ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(c.displayName ?: c.handle?.let { "@$it" } ?: c.nominoId, fontSize = 14.sp, color = NominoInk)
-                IconButton(onClick = { onRemoveContact(c.nominoId) }) {
-                    Icon(Icons.Rounded.Delete, contentDescription = "Remove", tint = NominoBad, modifier = Modifier.size(18.dp))
+        if (contacts.isNotEmpty() && state.lookupQuery.isBlank()) {
+            Text("Saved contacts", color = NominoMute, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                contacts.take(4).forEach { c ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(NominoCanvas)
+                            .clickable {
+                                onStartCall(c.nominoId, c.title, c.avatarUrl, 0.0, true, 0L)
+                            }
+                            .padding(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        PeerAvatar(name = c.title, avatarUrl = c.avatarUrl, size = 38.dp, online = c.online, onlineBorderColor = NominoCanvas)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(c.title, color = NominoInk, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                "${c.subtitle} · ${if (c.online) "Online" else "Offline"}",
+                                color = if (c.online) NominoGood else NominoMute,
+                                fontSize = 11.5.sp,
+                            )
+                        }
+                        Icon(Icons.Rounded.Call, contentDescription = null, tint = NominoBrand, modifier = Modifier.size(18.dp))
+                    }
                 }
             }
         }
-
-        OutlinedButton(
-            onClick = onSignOut,
-            shape = RoundedCornerShape(999.dp),
-            border = BorderStroke(1.dp, NominoBad.copy(alpha = 0.35f)),
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = NominoBad),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text("Sign out", fontWeight = FontWeight.SemiBold)
-        }
-        Spacer(Modifier.height(10.dp))
     }
 }
 
+/**
+ * Full-Screen Real Calling / Incoming Ringing / Active WebRTC Call Overlay.
+ * Displays peer's real synced profile photo and NEVER counts seconds until phase == "active"!
+ */
 @Composable
-private fun NativeActiveCallScreen(
-    call: ActiveCallSession,
+private fun LiveCallOverlay(
+    call: ActiveCallState,
+    onAccept: () -> Unit,
+    onDecline: () -> Unit,
     onToggleMute: () -> Unit,
     onToggleSpeaker: () -> Unit,
-    onEndCall: () -> Unit,
+    onEnd: () -> Unit,
+    onDismissEnded: () -> Unit,
 ) {
-    Column(
+    val infinite = rememberInfiniteTransition(label = "call_sonar")
+    val pulseScale by infinite.animateFloat(
+        initialValue = 1.0f,
+        targetValue = 1.48f,
+        animationSpec = infiniteRepeatable(tween(2200, easing = SilkEasing), RepeatMode.Restart),
+        label = "pulse_scale",
+    )
+    val pulseAlpha by infinite.animateFloat(
+        initialValue = 0.55f,
+        targetValue = 0.0f,
+        animationSpec = infiniteRepeatable(tween(2200, easing = SilkEasing), RepeatMode.Restart),
+        label = "pulse_alpha",
+    )
+
+    val phaseTitle = when {
+        call.phase == "ended" -> when (call.reason) {
+            "completed" -> "Call ended"
+            "declined" -> "Call declined"
+            "no_answer" -> "No answer"
+            "cancelled" -> "Call cancelled"
+            else -> "Call ended"
+        }
+        call.isIncomingRinging -> "Incoming call"
+        call.phase == "ringing" -> "Ringing…"
+        call.phase == "connecting" -> "Connecting…"
+        call.phase == "active" -> "Connected · Encrypted"
+        else -> "Calling…"
+    }
+
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
-                    colors = listOf(Color(0xFFD6F6E6), Color(0xFFDCE8FF), NominoCanvas),
+                    listOf(NominoCobaltDeep, ObsidianSurface, ObsidianBg),
                 ),
             )
             .statusBarsPadding()
-            .navigationBarsPadding()
-            .padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
+            .navigationBarsPadding(),
     ) {
-        Surface(shape = RoundedCornerShape(999.dp), color = NominoWhite.copy(alpha = 0.85f)) {
-            Text(
-                text = if (call.isFree) "Saved Contact · Free" else "Metered · ${call.rateLabel}",
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = NominoInk,
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-            )
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 24.dp, vertical = 28.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
+            // Top badge
+            Surface(
+                shape = CircleShape,
+                color = Color.White.copy(alpha = 0.14f),
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.2f)),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(if (call.isLiveAudio) NominoMint else Color.White),
+                    )
+                    Text(phaseTitle, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+
+            // Center Peer Avatar with Acoustic Sonar Ring + Live Status (NO fake timer before active!)
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(
+                    modifier = Modifier.size(164.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (call.phase != "ended") {
+                        Box(
+                            modifier = Modifier
+                                .size(116.dp)
+                                .scale(pulseScale)
+                                .clip(CircleShape)
+                                .border(2.dp, NominoMint.copy(alpha = pulseAlpha), CircleShape),
+                        )
+                    }
+                    PeerAvatar(
+                        name = call.peerLabel,
+                        avatarUrl = call.peerAvatarUrl,
+                        size = 112.dp,
+                        ringColor = if (call.isLiveAudio) NominoMint else Color.White.copy(alpha = 0.45f),
+                    )
+                }
+
+                Spacer(Modifier.height(22.dp))
+                Text(
+                    text = call.peerLabel,
+                    color = Color.White,
+                    fontSize = 28.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = (-0.5).sp,
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = call.peerIdFormatted,
+                    color = Color.White.copy(alpha = 0.72f),
+                    fontSize = 15.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Medium,
+                    letterSpacing = 0.6.sp,
+                )
+
+                if (call.isLiveAudio || call.phase == "ended") {
+                    Spacer(Modifier.height(14.dp))
+                    Text(
+                        text = formatDuration(call.seconds),
+                        color = NominoMint,
+                        fontSize = 40.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+
+                // Post-call settlement summary shown to BOTH caller and callee ONLY after the call ends
+                if (call.phase == "ended") {
+                    Spacer(Modifier.height(24.dp))
+                    Text(
+                        text = if (call.direction == "outgoing") "Caller summary" else "Callee summary",
+                        color = Color.White.copy(alpha = 0.65f),
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 0.5.sp,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        CallMetricTile(
+                            label = "RATE",
+                            value = if (call.isFreeContact) "Free" else String.format("$%.5f/m", (call.ratePerSecond * 60.0) / 1_000_000.0),
+                            modifier = Modifier.weight(1f),
+                        )
+                        CallMetricTile(
+                            label = if (call.direction == "outgoing") "PAID" else "EARNED",
+                            value = if (call.isFreeContact) "$0.00" else String.format("$%.5f", call.owedUsdc),
+                            modifier = Modifier.weight(1f),
+                        )
+                        CallMetricTile(
+                            label = if (call.direction == "outgoing") "ESCROW" else "SETTLED",
+                            value = if (call.isFreeContact) {
+                                "Free"
+                            } else if (call.direction == "outgoing") {
+                                String.format("%.2f USDC", call.remainingUsdc)
+                            } else {
+                                "Instant"
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            }
+
+            // Bottom Tactile Controls
+            when {
+                call.phase == "ended" -> {
+                    Button(
+                        onClick = onDismissEnded,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(56.dp),
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = NominoInk),
+                    ) {
+                        Text("Done", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+
+                call.isIncomingRinging -> {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        Button(
+                            onClick = onDecline,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(58.dp),
+                            shape = CircleShape,
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEF4444), contentColor = Color.White),
+                        ) {
+                            Icon(Icons.Rounded.CallEnd, contentDescription = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Decline", fontSize = 15.5.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                        Button(
+                            onClick = onAccept,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(58.dp),
+                            shape = CircleShape,
+                            colors = ButtonDefaults.buttonColors(containerColor = NominoMint, contentColor = Color(0xFF0A261B)),
+                        ) {
+                            Icon(Icons.Rounded.Call, contentDescription = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Answer", fontSize = 15.5.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+
+                else -> {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        CallRoundControl(
+                            icon = if (call.muted) Icons.Rounded.MicOff else Icons.Rounded.Mic,
+                            label = if (call.muted) "Unmute" else "Mute",
+                            active = call.muted,
+                            onClick = onToggleMute,
+                        )
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Box(
+                                modifier = Modifier
+                                    .size(70.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFFEF4444))
+                                    .clickable(onClick = onEnd),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(Icons.Rounded.CallEnd, contentDescription = "End call", tint = Color.White, modifier = Modifier.size(30.dp))
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                text = if (call.isLiveAudio) "End" else "Cancel",
+                                color = Color.White.copy(alpha = 0.8f),
+                                fontSize = 12.sp,
+                            )
+                        }
+                        CallRoundControl(
+                            icon = Icons.AutoMirrored.Rounded.VolumeUp,
+                            label = if (call.speaker) "Speaker" else "Earpiece",
+                            active = call.speaker,
+                            onClick = onToggleSpeaker,
+                        )
+                    }
+                }
+            }
         }
+    }
+}
 
-        Spacer(Modifier.height(54.dp))
+@Composable
+private fun CallMetricTile(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = Color.White.copy(alpha = 0.11f),
+        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f)),
+        modifier = modifier,
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+            Text(label, color = Color.White.copy(alpha = 0.65f), fontSize = 10.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.8.sp)
+            Spacer(Modifier.height(3.dp))
+            Text(value, color = Color.White, fontSize = 13.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
 
+@Composable
+private fun CallRoundControl(
+    icon: ImageVector,
+    label: String,
+    active: Boolean,
+    onClick: () -> Unit,
+) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
             modifier = Modifier
-                .size(96.dp)
+                .size(58.dp)
                 .clip(CircleShape)
-                .background(NominoBrandSoft),
+                .background(if (active) Color.White else Color.White.copy(alpha = 0.15f))
+                .clickable(onClick = onClick),
             contentAlignment = Alignment.Center,
         ) {
-            Text(
-                text = call.target.removePrefix("@").take(2).uppercase(),
-                fontSize = 28.sp,
-                fontWeight = FontWeight.Bold,
-                color = NominoBrand,
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = if (active) NominoInk else Color.White,
+                modifier = Modifier.size(24.dp),
             )
         }
-
-        Spacer(Modifier.height(18.dp))
-        Text(call.target, fontSize = 26.sp, fontWeight = FontWeight.SemiBold, color = NominoInk)
-        Spacer(Modifier.height(8.dp))
-        Text(
-            text = formatDuration(call.elapsedSeconds),
-            fontSize = 48.sp,
-            fontWeight = FontWeight.Bold,
-            fontFamily = FontFamily.Monospace,
-            color = NominoInk,
-        )
-        Spacer(Modifier.height(10.dp))
-        Text(call.statusText, fontSize = 13.sp, color = NominoBody)
-
-        Spacer(Modifier.weight(1f))
-
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(22.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(
-                onClick = onToggleMute,
-                modifier = Modifier
-                    .size(64.dp)
-                    .clip(CircleShape)
-                    .background(if (call.muted) NominoInk else NominoWhite),
-            ) {
-                Icon(
-                    imageVector = if (call.muted) Icons.Rounded.MicOff else Icons.Rounded.Mic,
-                    contentDescription = "Mute",
-                    tint = if (call.muted) NominoWhite else NominoInk,
-                )
-            }
-            IconButton(
-                onClick = onToggleSpeaker,
-                modifier = Modifier
-                    .size(64.dp)
-                    .clip(CircleShape)
-                    .background(if (call.speaker) NominoInk else NominoWhite),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.VolumeUp,
-                    contentDescription = "Speaker",
-                    tint = if (call.speaker) NominoWhite else NominoInk,
-                )
-            }
-            IconButton(
-                onClick = onEndCall,
-                modifier = Modifier
-                    .size(68.dp)
-                    .clip(CircleShape)
-                    .background(NominoBad),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.CallEnd,
-                    contentDescription = "End call",
-                    tint = NominoWhite,
-                )
-            }
-        }
-        Spacer(Modifier.height(28.dp))
+        Spacer(Modifier.height(6.dp))
+        Text(label, color = Color.White.copy(alpha = 0.8f), fontSize = 12.sp)
     }
 }

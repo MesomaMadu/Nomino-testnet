@@ -4,6 +4,7 @@ export interface Account {
   nominoId: string
   handle?: string | null
   displayName?: string | null
+  avatarUrl?: string | null
   address?: string | null
   ratePerSecond?: string | null
   rateConfirmed?: boolean
@@ -13,11 +14,28 @@ export interface Contact {
   nominoId: string
   handle?: string | null
   displayName?: string | null
+  avatarUrl?: string | null
+  online?: boolean
+}
+
+export interface UserLookup {
+  exists: boolean
+  isSelf?: boolean
+  nominoId?: string
+  handle?: string | null
+  displayName?: string | null
+  avatarUrl?: string | null
+  ratePerSecond?: string
+  isDefault?: boolean
+  isContact?: boolean
+  online?: boolean
 }
 
 export interface Recent {
   id: string
   peer: string
+  peerDisplayName?: string | null
+  peerAvatarUrl?: string | null
   direction: 'incoming' | 'outgoing'
   reason: string
   at: string
@@ -32,6 +50,8 @@ export interface WebCall {
   phase: 'calling' | 'ringing' | 'connecting' | 'active' | 'ended'
   direction: 'incoming' | 'outgoing'
   peer: string
+  peerDisplayName?: string | null
+  peerAvatarUrl?: string | null
   ratePerSecond?: string
   rateIsDefault?: boolean
   seconds?: number

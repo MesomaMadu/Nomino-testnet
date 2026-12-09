@@ -143,7 +143,7 @@ export function ContactsPanel({
               maxLength={48}
               value={target}
               onChange={(e) => setTarget(e.target.value)}
-              placeholder="XXXX-XXXX-XXXX or @handle"
+              placeholder="Search for ID or @"
             />
             <button className="ws-primary" disabled={busy}>
               <UserRoundPlus size={16} />

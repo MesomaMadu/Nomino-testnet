@@ -228,7 +228,7 @@ export function MobileAccountSheet({
             <input
               aria-label="Contact Nomino ID or handle"
               className="field"
-              placeholder="XXXX-XXXX-XXXX or @handle"
+              placeholder="Search for ID or @"
               value={contactInput}
               onChange={(e) => setContactInput(e.target.value)}
               spellCheck={false}

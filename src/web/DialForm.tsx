@@ -85,7 +85,7 @@ export function DialForm({
         <label htmlFor="ws-target">Nomino ID or handle</label>
         <input
           id="ws-target"
-          placeholder="XXXX-XXXX-XXXX or @handle"
+          placeholder="Search for ID or @"
           aria-describedby={error ? 'ws-dial-error' : undefined}
           aria-invalid={error ? true : undefined}
           maxLength={48}

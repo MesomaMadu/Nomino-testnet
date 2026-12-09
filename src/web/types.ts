@@ -11,6 +11,7 @@ export interface WebCallRow {
   name: string
   /** Set when `name` is a username that can be dialled again. */
   handle: string | null
+  avatarUrl?: string | null
   when: string
   duration: string
   amount: string
@@ -43,4 +44,6 @@ export interface ContactItem {
   name: string
   sub: string
   handle: string | null
+  avatarUrl?: string | null
+  online?: boolean
 }

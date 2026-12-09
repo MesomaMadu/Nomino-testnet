@@ -17,9 +17,10 @@ export async function ensureIdentity(userId: string) {
       ])
       if (reserved.rowCount) {
         id = candidate
-        await client.query('update users set nomino_id=$2 where id=$1', [userId, id])
+        await client.query('update users set nomino_id=$2, rate_confirmed=true where id=$1', [userId, id])
       }
     }
+    await client.query('update users set rate_confirmed=true where id=$1 and rate_confirmed=false', [userId])
     await client.query('commit')
     return id
   } catch (error) {

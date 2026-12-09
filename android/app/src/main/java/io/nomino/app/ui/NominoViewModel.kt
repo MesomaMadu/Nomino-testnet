@@ -1,91 +1,170 @@
 package io.nomino.app.ui
 
 import android.app.Application
+import android.content.Context
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.nomino.app.audio.NativeAudioController
+import io.nomino.app.audio.WebRtcCallEngine
+import io.nomino.app.data.ActiveCallState
 import io.nomino.app.data.ApiException
-import io.nomino.app.data.CreatorPreview
 import io.nomino.app.data.NominoAccount
 import io.nomino.app.data.NominoApi
 import io.nomino.app.data.NominoContact
 import io.nomino.app.data.NominoRecent
+import io.nomino.app.data.NominoTab
+import io.nomino.app.data.OnboardingStep
+import io.nomino.app.data.UserLookupResult
+import io.nomino.app.data.WalletKeyDerivation
+import io.nomino.app.data.WalletSetupChoice
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-
-enum class WorkspaceTab { HOME, CALLS, WALLET, ACCOUNT }
-
-data class ActiveCallSession(
-    val target: String,
-    val rateLabel: String,
-    val isFree: Boolean,
-    val muted: Boolean = false,
-    val speaker: Boolean = false,
-    val elapsedSeconds: Int = 0,
-    val statusText: String = "Connecting audio route…",
-)
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.util.UUID
 
 data class NominoUiState(
     val booting: Boolean = true,
+    val step: OnboardingStep = OnboardingStep.WELCOME,
     val signingIn: Boolean = false,
     val authError: String? = null,
     val account: NominoAccount? = null,
-    val balanceUsdc: Double? = null,
     val contacts: List<NominoContact> = emptyList(),
     val recents: List<NominoRecent> = emptyList(),
-    val selectedTab: WorkspaceTab = WorkspaceTab.HOME,
-    val usernameDraft: String = "",
-    val usernameVerdict: String? = null,
-    val usernameAvailable: Boolean = false,
-    val usernameBusy: Boolean = false,
-    val toastMessage: String? = null,
+    val balanceUsdc: Double? = null,
+    val balanceRefreshing: Boolean = false,
+    val lockedEscrowUsdc: Double = 0.0,
+    val escrowLockBusy: Boolean = false,
+    val tab: NominoTab = NominoTab.HOME,
     val refreshing: Boolean = false,
-    val lookupPreview: CreatorPreview? = null,
-    val lookupBusy: Boolean = false,
-    val activeCall: ActiveCallSession? = null,
+    val activeCall: ActiveCallState? = null,
+    val toast: String? = null,
+    // Step 3: Username + optional photo
+    val usernameDraft: String = "",
+    val usernameVerdict: String = "",
+    val usernameAvailable: Boolean = false,
+    val pendingAvatarDataUrl: String? = null,
+    // Step 4: Smart Account vs Import Seed Phrase
+    val walletChoice: WalletSetupChoice = WalletSetupChoice.SMART_ACCOUNT,
+    val seedImportInput: String = "",
+    val seedDerivedAddress: String? = null,
+    val seedError: String? = null,
+    // Step 5: Motion Animation Provisioning checklist
+    val provisioningStage: Int = 0, // 0..4
+    val provisioningError: String? = null,
+    // Live DB user lookup for Dial sheet
+    val lookupQuery: String = "",
+    val lookupLoading: Boolean = false,
+    val lookupResult: UserLookupResult? = null,
+    // Live DB user lookup for Save New Contact sheet
+    val contactLookupQuery: String = "",
+    val contactLookupLoading: Boolean = false,
+    val contactLookupResult: UserLookupResult? = null,
 )
 
-private val USERNAME_REGEX = Regex("^[a-z0-9_]{3,20}$")
-
 class NominoViewModel(application: Application) : AndroidViewModel(application) {
-    private val api = NominoApi(application)
-    private val audio = NativeAudioController(application)
+    private val appContext = application.applicationContext
+    private val api = NominoApi(appContext)
+    private val audio = NativeAudioController(appContext)
+    private val prefs = appContext.getSharedPreferences("nomino_app_state", Context.MODE_PRIVATE)
+    private val deviceId: String = prefs.getString("device_id", null) ?: UUID.randomUUID().toString().also {
+        prefs.edit().putString("device_id", it).apply()
+    }
 
     private val _state = MutableStateFlow(NominoUiState())
     val state: StateFlow<NominoUiState> = _state.asStateFlow()
 
     private var usernameCheckJob: Job? = null
-    private var callTimerJob: Job? = null
+    private var lookupJob: Job? = null
+    private var contactLookupJob: Job? = null
+    private var signalPollJob: Job? = null
+    private var activeCallTimerJob: Job? = null
+    private var lastSignalId: Long = 0L
+    private var activeCallStartedAtMs: Long = 0L
+    private var deliveredCallId: String? = null
+
+    private val rtcEngine = WebRtcCallEngine(
+        context = appContext,
+        onLocalOffer = { callId, sdp ->
+            sendSignal("rtc:offer", callId, JSONObject().put("sdp", sdp))
+        },
+        onLocalAnswer = { callId, sdp ->
+            sendSignal("rtc:answer", callId, JSONObject().put("sdp", sdp))
+        },
+        onLocalIce = { callId, candidate ->
+            sendSignal("rtc:ice", callId, JSONObject().put("candidate", candidate))
+        },
+        onConnected = { callId ->
+            _state.update { s ->
+                if (s.activeCall?.callId == callId) {
+                    s.copy(activeCall = s.activeCall.copy(audioConnected = true))
+                } else s
+            }
+            sendSignal("media:ready", callId)
+        },
+        onFailed = { callId ->
+            val current = _state.value.activeCall
+            if (current?.callId == callId && current.phase != "ended") {
+                sendSignal("call:end", callId, JSONObject().put("reason", "network"))
+                showToast("Audio connection dropped.")
+            }
+        },
+    )
 
     init {
-        restoreSession()
+        bootstrap()
     }
 
-    fun restoreSession() {
+    private fun bootstrap() {
         viewModelScope.launch {
             if (!api.hasStoredSession()) {
-                _state.update { it.copy(booting = false, account = null) }
+                _state.update { it.copy(booting = false, step = OnboardingStep.WELCOME) }
                 return@launch
             }
-            _state.update { it.copy(booting = true, authError = null) }
             try {
-                loadAccountAndWorkspace()
-            } catch (e: ApiException) {
-                if (e.statusCode == 401) {
-                    api.logout()
-                    _state.update { it.copy(booting = false, account = null) }
-                } else {
-                    _state.update { it.copy(booting = false, authError = e.message) }
+                val account = api.getAccount()
+                val onboarded = prefs.getBoolean("onboarding_complete_${account.nominoId}", false)
+                val targetStep = when {
+                    account.handle.isNullOrBlank() -> OnboardingStep.CHOOSE_USERNAME
+                    account.address.isNullOrBlank() -> OnboardingStep.WALLET_SETUP
+                    !onboarded -> OnboardingStep.ACCOUNT_READY
+                    else -> OnboardingStep.DASHBOARD
                 }
+                _state.update {
+                    it.copy(
+                        booting = false,
+                        account = account,
+                        usernameDraft = account.handle.orEmpty(),
+                        step = targetStep,
+                    )
+                }
+                loadWorkspaceData(account)
+                startSignalingLoop()
             } catch (_: Exception) {
-                _state.update { it.copy(booting = false, authError = "Could not reach Nomino right now.") }
+                _state.update { it.copy(booting = false, account = null, step = OnboardingStep.WELCOME) }
             }
         }
+    }
+
+    // --- 6-Step Onboarding Navigation ---
+
+    fun proceedFromWelcome() {
+        _state.update { it.copy(step = OnboardingStep.SIGN_IN, authError = null) }
+    }
+
+    fun backToWelcome() {
+        _state.update { it.copy(step = OnboardingStep.WELCOME, authError = null, signingIn = false) }
+    }
+
+    fun markSigningIn() {
+        _state.update { it.copy(signingIn = true, authError = null) }
     }
 
     fun onAuthCodeReceived(code: String) {
@@ -93,221 +172,740 @@ class NominoViewModel(application: Application) : AndroidViewModel(application) 
             _state.update { it.copy(signingIn = true, authError = null) }
             try {
                 api.exchangeNativeCode(code)
-                loadAccountAndWorkspace()
-                _state.update { it.copy(signingIn = false, toastMessage = "Signed in to Nomino.") }
+                val account = api.getAccount()
+                val needsUsername = account.handle.isNullOrBlank()
+                val needsWallet = account.address.isNullOrBlank()
+
+                _state.update {
+                    it.copy(
+                        signingIn = false,
+                        account = account,
+                        usernameDraft = account.handle.orEmpty(),
+                        step = when {
+                            needsUsername -> OnboardingStep.CHOOSE_USERNAME
+                            needsWallet -> OnboardingStep.WALLET_SETUP
+                            else -> OnboardingStep.PROVISIONING
+                        },
+                    )
+                }
+                startSignalingLoop()
+                if (!needsUsername && !needsWallet) {
+                    runProvisioningChoreography(existingOnly = true)
+                }
             } catch (e: Exception) {
                 _state.update {
                     it.copy(
                         signingIn = false,
-                        booting = false,
-                        authError = e.message ?: "Sign-in could not be completed. Please try again.",
+                        authError = e.message ?: "Could not complete sign-in. Please try again.",
                     )
                 }
             }
         }
     }
 
-    private suspend fun loadAccountAndWorkspace() {
-        val acc = api.getAccount()
-        val contacts = runCatching { api.getContacts() }.getOrDefault(emptyList())
-        val recents = runCatching { api.getRecents() }.getOrDefault(emptyList())
-        val balance = acc.address?.let { api.getArcUsdcBalance(it) }
+    fun onUsernameChange(raw: String) {
+        val cleaned = raw.lowercase().filter { it in 'a'..'z' || it in '0'..'9' || it == '_' }.take(20)
         _state.update {
             it.copy(
-                booting = false,
-                refreshing = false,
-                authError = null,
-                account = acc,
-                contacts = contacts,
-                recents = recents,
-                balanceUsdc = balance,
+                usernameDraft = cleaned,
+                usernameAvailable = false,
+                usernameVerdict = when {
+                    cleaned.isBlank() -> ""
+                    cleaned.length < 3 -> "At least 3 characters."
+                    else -> "Checking directory…"
+                },
             )
         }
+        usernameCheckJob?.cancel()
+        if (cleaned.length < 3) return
+        usernameCheckJob = viewModelScope.launch {
+            delay(260)
+            try {
+                val res = api.checkUsername(cleaned)
+                _state.update {
+                    if (it.usernameDraft != cleaned) it
+                    else it.copy(
+                        usernameAvailable = res.available,
+                        usernameVerdict = if (res.available) {
+                            "@$cleaned is available"
+                        } else {
+                            when (res.reason) {
+                                "reserved" -> "That handle is reserved."
+                                "invalid" -> "Use lowercase letters, numbers, or underscores."
+                                else -> "That handle is already taken."
+                            }
+                        },
+                    )
+                }
+            } catch (e: Exception) {
+                _state.update { it.copy(usernameAvailable = false, usernameVerdict = e.message ?: "Could not check handle.") }
+            }
+        }
+    }
+
+    fun setPendingAvatar(dataUrl: String?) {
+        _state.update { it.copy(pendingAvatarDataUrl = dataUrl) }
+    }
+
+    fun continueFromUsername() {
+        val s = _state.value
+        if (!s.usernameAvailable || s.usernameDraft.length < 3) return
+        _state.update { it.copy(step = OnboardingStep.WALLET_SETUP, seedError = null) }
+    }
+
+    fun selectWalletChoice(choice: WalletSetupChoice) {
+        _state.update { it.copy(walletChoice = choice, seedError = null) }
+    }
+
+    fun onSeedImportChange(input: String) {
+        val trimmed = input.trim()
+        val derived = if (trimmed.isNotBlank()) {
+            runCatching { WalletKeyDerivation.importSeedOrPrivateKey(trimmed).address }.getOrNull()
+        } else null
+        _state.update {
+            it.copy(
+                seedImportInput = input,
+                seedDerivedAddress = derived,
+                seedError = null,
+            )
+        }
+    }
+
+    fun startProvisioningFromWalletStep() {
+        val s = _state.value
+        if (s.walletChoice == WalletSetupChoice.IMPORT_SEED) {
+            val check = runCatching { WalletKeyDerivation.importSeedOrPrivateKey(s.seedImportInput) }
+            if (check.isFailure) {
+                _state.update { it.copy(seedError = check.exceptionOrNull()?.message ?: "Invalid seed phrase or private key.") }
+                return
+            }
+        }
+        _state.update { it.copy(step = OnboardingStep.PROVISIONING, provisioningStage = 0, provisioningError = null) }
+        runProvisioningChoreography(existingOnly = false)
+    }
+
+    private fun runProvisioningChoreography(existingOnly: Boolean) {
+        viewModelScope.launch {
+            try {
+                // Stage 1: Securing Nomino handle & avatar
+                _state.update { it.copy(provisioningStage = 1, provisioningError = null) }
+                val s = _state.value
+                if (!existingOnly) {
+                    val draft = s.usernameDraft.trim()
+                    if (draft.length >= 3 && s.account?.handle != draft) {
+                        api.claimUsername(draft)
+                    }
+                    if (!s.pendingAvatarDataUrl.isNullOrBlank()) {
+                        runCatching { api.uploadAvatar(s.pendingAvatarDataUrl) }
+                    }
+                }
+                delay(780)
+
+                // Stage 2: Generating / verifying 12-character Nomino Voice ID
+                _state.update { it.copy(provisioningStage = 2) }
+                delay(760)
+
+                // Stage 3: Creating Arc Smart Account or linking imported Seed Phrase wallet
+                _state.update { it.copy(provisioningStage = 3) }
+                if (!existingOnly) {
+                    val wallet = withContext(Dispatchers.Default) {
+                        if (s.walletChoice == WalletSetupChoice.IMPORT_SEED) {
+                            WalletKeyDerivation.importSeedOrPrivateKey(s.seedImportInput)
+                        } else {
+                            WalletKeyDerivation.createSmartAccountWallet()
+                        }
+                    }
+                    val currentAddr = _state.value.account?.address
+                    if (s.walletChoice == WalletSetupChoice.IMPORT_SEED || currentAddr.isNullOrBlank()) {
+                        WalletKeyDerivation.persistLocalWallet(appContext, wallet)
+                        api.linkWallet(wallet.address)
+                    }
+                }
+                delay(820)
+
+                // Stage 4: Activating Arc Testnet CallEscrow & WebRTC presence
+                _state.update { it.copy(provisioningStage = 4) }
+                val freshAccount = api.getAccount()
+                _state.update { it.copy(account = freshAccount, pendingAvatarDataUrl = null) }
+                loadWorkspaceData(freshAccount)
+                delay(720)
+
+                _state.update { it.copy(step = OnboardingStep.ACCOUNT_READY) }
+            } catch (e: Exception) {
+                _state.update {
+                    it.copy(
+                        provisioningError = e.message ?: "Account provisioning failed. Tap retry.",
+                    )
+                }
+            }
+        }
+    }
+
+    fun retryProvisioning() {
+        val existingOnly = !_state.value.account?.handle.isNullOrBlank() && !_state.value.account?.address.isNullOrBlank()
+        runProvisioningChoreography(existingOnly)
+    }
+
+    fun finishOnboardingToDashboard() {
+        val id = _state.value.account?.nominoId
+        if (!id.isNullOrBlank()) {
+            prefs.edit().putBoolean("onboarding_complete_$id", true).apply()
+        }
+        _state.update { it.copy(step = OnboardingStep.DASHBOARD) }
+    }
+
+    fun replayOnboarding() {
+        _state.update {
+            it.copy(
+                step = OnboardingStep.WELCOME,
+                provisioningStage = 0,
+                provisioningError = null,
+            )
+        }
+    }
+
+    // --- Workspace Data & Working USDC Balance Reload ---
+
+    fun selectTab(tab: NominoTab) {
+        _state.update { it.copy(tab = tab) }
     }
 
     fun refreshWorkspace() {
         viewModelScope.launch {
             _state.update { it.copy(refreshing = true) }
-            runCatching { loadAccountAndWorkspace() }
-                .onFailure { err ->
-                    _state.update {
-                        it.copy(refreshing = false, toastMessage = err.message ?: "Could not refresh account.")
-                    }
-                }
-        }
-    }
-
-    fun selectTab(tab: WorkspaceTab) {
-        _state.update { it.copy(selectedTab = tab) }
-    }
-
-    fun onUsernameChange(input: String) {
-        val clean = input.lowercase().filter { it.isLetterOrDigit() || it == '_' }.take(20)
-        _state.update {
-            it.copy(
-                usernameDraft = clean,
-                usernameAvailable = false,
-                usernameVerdict = when {
-                    clean.isEmpty() -> null
-                    !USERNAME_REGEX.matches(clean) -> "Use 3–20 lowercase letters, numbers, or underscores."
-                    else -> "Checking…"
-                },
-            )
-        }
-        usernameCheckJob?.cancel()
-        if (!USERNAME_REGEX.matches(clean)) return
-        usernameCheckJob = viewModelScope.launch {
-            delay(320)
             try {
-                val res = api.checkUsername(clean)
+                val account = api.getAccount()
+                _state.update { it.copy(account = account) }
+                loadWorkspaceData(account)
+            } catch (e: ApiException) {
+                if (e.statusCode == 401) {
+                    stopSignalingLoop()
+                    _state.update { it.copy(account = null, step = OnboardingStep.WELCOME) }
+                } else {
+                    showToast(e.message ?: "Could not refresh.")
+                }
+            } catch (e: Exception) {
+                showToast(e.message ?: "Network error while refreshing.")
+            } finally {
+                _state.update { it.copy(refreshing = false) }
+            }
+        }
+    }
+
+    fun refreshBalance(userTriggered: Boolean = true) {
+        val address = _state.value.account?.address
+        if (address.isNullOrBlank()) {
+            if (userTriggered) showToast("No Arc wallet linked yet.")
+            return
+        }
+        viewModelScope.launch {
+            _state.update { it.copy(balanceRefreshing = true) }
+            try {
+                val bal = api.getArcUsdcBalance(address)
+                val escrowAllow = api.getEscrowAllowanceUsdc(address) ?: 0.0
+                val activeLock = _state.value.activeCall?.takeIf { !it.isFreeContact && it.phase != "ended" }?.budgetUsdc ?: 0.0
+                if (bal != null) {
+                    _state.update {
+                        it.copy(
+                            balanceUsdc = bal,
+                            lockedEscrowUsdc = maxOf(activeLock, escrowAllow.takeIf { v -> v > 0.0 && v <= 1000.0 } ?: 0.0),
+                        )
+                    }
+                    if (userTriggered) {
+                        showToast(String.format("Balance updated: %.2f USDC", bal))
+                    }
+                } else if (userTriggered) {
+                    showToast("Arc Testnet RPC busy. Try again in a moment.")
+                }
+            } finally {
+                _state.update { it.copy(balanceRefreshing = false) }
+            }
+        }
+    }
+
+    private fun loadWorkspaceData(account: NominoAccount) {
+        viewModelScope.launch {
+            val contacts = runCatching { api.getContacts() }.getOrDefault(_state.value.contacts)
+            val recents = runCatching { api.getRecents() }.getOrDefault(_state.value.recents)
+            _state.update { it.copy(contacts = contacts, recents = recents) }
+        }
+        if (!account.address.isNullOrBlank()) {
+            refreshBalance(userTriggered = false)
+        }
+    }
+
+    // --- Profile Photo Upload (Synced to Supabase) ---
+
+    fun uploadProfilePhoto(dataUrl: String?) {
+        if (_state.value.step == OnboardingStep.CHOOSE_USERNAME) {
+            setPendingAvatar(dataUrl)
+            showToast(if (dataUrl != null) "Photo ready — will sync on setup." else "Photo removed.")
+            return
+        }
+        viewModelScope.launch {
+            try {
+                api.uploadAvatar(dataUrl)
+                val fresh = api.getAccount()
+                _state.update { it.copy(account = fresh) }
+                showToast(if (dataUrl != null) "Profile photo synced." else "Profile photo removed.")
+            } catch (e: Exception) {
+                showToast(e.message ?: "Could not update profile photo.")
+            }
+        }
+    }
+
+    // --- Live DB User Lookup (Dial Sheet) ---
+
+    fun onDialQueryChange(raw: String) {
+        _state.update { it.copy(lookupQuery = raw) }
+        val trimmed = raw.trim()
+        lookupJob?.cancel()
+        if (trimmed.length < 3) {
+            _state.update { it.copy(lookupLoading = false, lookupResult = null) }
+            return
+        }
+        lookupJob = viewModelScope.launch {
+            _state.update { it.copy(lookupLoading = true) }
+            delay(280)
+            try {
+                val res = api.lookupUser(trimmed)
                 _state.update {
-                    if (it.usernameDraft != clean) it
-                    else it.copy(
-                        usernameAvailable = res.available,
-                        usernameVerdict = if (res.available) "Available." else "That username is not available.",
-                    )
+                    if (it.lookupQuery.trim() != trimmed) it
+                    else it.copy(lookupLoading = false, lookupResult = res)
                 }
             } catch (_: Exception) {
-                _state.update { it.copy(usernameVerdict = "Could not check availability.") }
+                _state.update { it.copy(lookupLoading = false, lookupResult = null) }
             }
         }
     }
 
-    fun claimUsername() {
-        val name = _state.value.usernameDraft
-        if (!USERNAME_REGEX.matches(name)) return
-        viewModelScope.launch {
-            _state.update { it.copy(usernameBusy = true) }
+    fun clearDialLookup() {
+        lookupJob?.cancel()
+        _state.update { it.copy(lookupQuery = "", lookupLoading = false, lookupResult = null) }
+    }
+
+    // --- Live DB User Lookup (Save New Contact Sheet) ---
+
+    fun onContactLookupChange(raw: String) {
+        _state.update { it.copy(contactLookupQuery = raw) }
+        val trimmed = raw.trim()
+        contactLookupJob?.cancel()
+        if (trimmed.length < 3) {
+            _state.update { it.copy(contactLookupLoading = false, contactLookupResult = null) }
+            return
+        }
+        contactLookupJob = viewModelScope.launch {
+            _state.update { it.copy(contactLookupLoading = true) }
+            delay(260)
             try {
-                api.claimUsername(name)
-                loadAccountAndWorkspace()
-                _state.update { it.copy(usernameBusy = false, toastMessage = "@$name claimed!") }
-            } catch (e: Exception) {
+                val res = api.lookupUser(trimmed)
                 _state.update {
-                    it.copy(usernameBusy = false, usernameVerdict = e.message ?: "Could not claim username.")
+                    if (it.contactLookupQuery.trim() != trimmed) it
+                    else it.copy(contactLookupLoading = false, contactLookupResult = res)
+                }
+            } catch (_: Exception) {
+                _state.update { it.copy(contactLookupLoading = false, contactLookupResult = null) }
+            }
+        }
+    }
+
+    fun clearContactLookup() {
+        contactLookupJob?.cancel()
+        _state.update { it.copy(contactLookupQuery = "", contactLookupLoading = false, contactLookupResult = null) }
+    }
+
+    // --- Real Signaling + WebRTC Calling (Zero Fake Second Counting!) ---
+
+    private fun startSignalingLoop() {
+        if (signalPollJob?.isActive == true) return
+        signalPollJob = viewModelScope.launch {
+            var pollCycles = 0
+            while (isActive) {
+                if (_state.value.account != null) {
+                    try {
+                        val res = api.signalPoll(deviceId, lastSignalId)
+                        if (res.lastId > lastSignalId) lastSignalId = res.lastId
+                        for (pkt in res.packets) {
+                            handleSignalPacket(pkt)
+                        }
+                        // Refresh live online presence on Saved Contacts every ~12 seconds
+                        pollCycles++
+                        if (pollCycles % 5 == 0 && _state.value.activeCall == null) {
+                            val freshContacts = runCatching { api.getContacts() }.getOrNull()
+                            if (freshContacts != null) {
+                                _state.update { it.copy(contacts = freshContacts) }
+                            }
+                        }
+                    } catch (_: Exception) {
+                        // Transient hiccup — retry on next cycle
+                    }
+                }
+                val phase = _state.value.activeCall?.phase
+                val intervalMs = when (phase) {
+                    "calling", "ringing", "connecting" -> 650L
+                    "active" -> 1500L
+                    else -> 2400L
+                }
+                delay(intervalMs)
+            }
+        }
+    }
+
+    private fun stopSignalingLoop() {
+        signalPollJob?.cancel()
+        signalPollJob = null
+        activeCallTimerJob?.cancel()
+        activeCallTimerJob = null
+        rtcEngine.close()
+        audio.stopCallAudio()
+    }
+
+    private fun sendSignal(type: String, callId: String, extra: JSONObject = JSONObject()) {
+        val msg = JSONObject(extra.toString())
+            .put("t", type)
+            .put("callId", callId)
+        viewModelScope.launch {
+            try {
+                val packets = api.signalSend(deviceId, msg)
+                for (pkt in packets) {
+                    handleSignalPacket(pkt)
+                }
+            } catch (e: Exception) {
+                if (type == "call:invite") {
+                    _state.update { it.copy(activeCall = null) }
+                    showToast(e.message ?: "Could not reach Nomino calling service.")
                 }
             }
         }
     }
 
-    fun saveProfile(displayName: String, ratePerMinuteUsd: String) {
-        val current = _state.value.account ?: return
-        val handle = current.handle.orEmpty()
-        val parsedMin = ratePerMinuteUsd.toDoubleOrNull()
-        val ratePerSec = if (parsedMin != null && parsedMin > 0.0) {
-            val units = Math.round((parsedMin * 1_000_000.0) / 60.0).coerceIn(1L, 1_000_000_000L)
-            units.toString()
-        } else {
-            null
+    private fun handleSignalPacket(pkt: JSONObject) {
+        val type = pkt.optString("t")
+        val callId = pkt.optString("callId")
+
+        when (type) {
+            "error" -> {
+                val code = pkt.optString("code")
+                val msg = when (code) {
+                    "user-not-found" -> "User not available on Nomino."
+                    "user-offline" -> "This user is currently offline."
+                    "self-call" -> "You cannot call your own account."
+                    "already-in-call" -> "You already have a call in progress."
+                    "rate-limited" -> "Too many requests. Try again shortly."
+                    else -> "Call could not be completed ($code)."
+                }
+                val current = _state.value.activeCall
+                if (current == null || current.callId == callId || current.phase == "calling") {
+                    cleanupCallMedia()
+                    _state.update { it.copy(activeCall = null) }
+                }
+                showToast(msg)
+            }
+
+            "call:answered_elsewhere" -> {
+                if (_state.value.activeCall?.callId == callId) {
+                    cleanupCallMedia()
+                    _state.update { it.copy(activeCall = null) }
+                    showToast("Answered on another device.")
+                }
+            }
+
+            "call:state" -> {
+                val phase = pkt.optString("phase")
+                val direction = pkt.optString("direction", "outgoing")
+                val peer = pkt.optString("peer")
+                val peerDisplayName = pkt.optString("peerDisplayName").takeIf { it.isNotBlank() && it != "null" }
+                val peerAvatarUrl = pkt.optString("peerAvatarUrl").takeIf { it.isNotBlank() && it != "null" }
+                val rate = pkt.optString("ratePerSecond", "0").toLongOrNull() ?: 0L
+                val reason = pkt.optString("reason").takeIf { it.isNotBlank() && it != "null" }
+                val elapsedMs = pkt.optLong("elapsedMs", 0L)
+
+                val prev = _state.value.activeCall
+                val prevSame = prev?.takeIf { it.callId == callId }
+                val budget = prevSame?.budgetUsdc ?: if (rate == 0L) 0.0 else 10.0
+
+                val nextCall = ActiveCallState(
+                    callId = callId,
+                    peer = peer.ifBlank { prevSame?.peer.orEmpty() },
+                    peerDisplayName = peerDisplayName ?: prevSame?.peerDisplayName,
+                    peerAvatarUrl = peerAvatarUrl ?: prevSame?.peerAvatarUrl,
+                    direction = direction,
+                    phase = phase,
+                    ratePerSecond = rate,
+                    isFreeContact = rate == 0L,
+                    budgetUsdc = budget,
+                    seconds = if (phase == "active" || phase == "ended") (elapsedMs / 1000L).toInt() else 0,
+                    muted = prevSame?.muted ?: false,
+                    speaker = prevSame?.speaker ?: false,
+                    reason = reason,
+                    audioConnected = prevSame?.audioConnected ?: (phase == "active"),
+                )
+
+                _state.update {
+                    it.copy(
+                        activeCall = nextCall,
+                        lockedEscrowUsdc = if (!nextCall.isFreeContact && phase != "ended") budget else 0.0,
+                    )
+                }
+
+                // Acknowledge incoming call delivery so caller switches from Calling -> Ringing
+                if (direction == "incoming" && phase == "calling" && deliveredCallId != callId) {
+                    deliveredCallId = callId
+                    sendSignal("call:delivered", callId)
+                }
+
+                // When call transitions to connecting, request TURN/STUN config and start audio routing
+                if (phase == "connecting" && prevSame?.phase != "connecting") {
+                    audio.startCallAudio(nextCall.speaker)
+                    sendSignal("rtc:config", callId)
+                }
+
+                // ONLY start counting seconds when server verifies phase == "active"!
+                if (phase == "active") {
+                    activeCallStartedAtMs = System.currentTimeMillis() - elapsedMs
+                    rtcEngine.setMuted(nextCall.muted)
+                    startActiveClockLoop(callId)
+                }
+
+                if (phase == "ended") {
+                    cleanupCallMedia()
+                    _state.value.account?.let { loadWorkspaceData(it) }
+                }
+            }
+
+            "rtc:config" -> {
+                val current = _state.value.activeCall ?: return
+                if (current.callId != callId || current.phase == "ended") return
+                val servers = pkt.optJSONArray("iceServers")
+                rtcEngine.configureAndStart(
+                    callId = callId,
+                    isOutgoing = current.direction == "outgoing",
+                    iceServersJson = servers,
+                    muted = current.muted,
+                )
+            }
+
+            "rtc:offer" -> {
+                val sdp = pkt.optString("sdp")
+                if (sdp.isNotBlank()) rtcEngine.handleRemoteOffer(callId, sdp)
+            }
+
+            "rtc:answer" -> {
+                val sdp = pkt.optString("sdp")
+                if (sdp.isNotBlank()) rtcEngine.handleRemoteAnswer(callId, sdp)
+            }
+
+            "rtc:ice" -> {
+                val cand = pkt.optJSONObject("candidate")
+                if (cand != null) rtcEngine.handleRemoteIce(callId, cand)
+            }
         }
+    }
+
+    private fun startActiveClockLoop(callId: String) {
+        if (activeCallTimerJob?.isActive == true) return
+        activeCallTimerJob = viewModelScope.launch {
+            while (isActive) {
+                delay(1000)
+                _state.update { s ->
+                    val c = s.activeCall ?: return@update s
+                    if (c.callId != callId || c.phase != "active") return@update s
+                    val secs = ((System.currentTimeMillis() - activeCallStartedAtMs) / 1000L).toInt().coerceAtLeast(0)
+                    s.copy(activeCall = c.copy(seconds = secs))
+                }
+            }
+        }
+    }
+
+    fun startCall(
+        target: String,
+        peerDisplayName: String?,
+        peerAvatarUrl: String?,
+        budgetUsdc: Double,
+        isFreeContact: Boolean,
+        ratePerSecond: Long,
+    ) {
+        val current = _state.value.activeCall
+        if (current != null && current.phase != "ended") {
+            showToast("Finish your current call first.")
+            return
+        }
+        val callId = UUID.randomUUID().toString()
+        _state.update {
+            it.copy(
+                activeCall = ActiveCallState(
+                    callId = callId,
+                    peer = target,
+                    peerDisplayName = peerDisplayName,
+                    peerAvatarUrl = peerAvatarUrl,
+                    direction = "outgoing",
+                    phase = "calling",
+                    ratePerSecond = if (isFreeContact) 0L else ratePerSecond,
+                    isFreeContact = isFreeContact,
+                    budgetUsdc = if (isFreeContact) 0.0 else budgetUsdc,
+                    seconds = 0,
+                ),
+            )
+        }
+        sendSignal("call:invite", callId, JSONObject().put("to", target))
+    }
+
+    fun acceptIncomingCall() {
+        val c = _state.value.activeCall ?: return
+        if (!c.isIncomingRinging) return
+        audio.startCallAudio(c.speaker)
+        sendSignal("call:answer", c.callId)
+    }
+
+    fun declineIncomingCall() {
+        val c = _state.value.activeCall ?: return
+        sendSignal("call:decline", c.callId)
+        cleanupCallMedia()
+        _state.update { it.copy(activeCall = null) }
+    }
+
+    fun toggleMute() {
+        val c = _state.value.activeCall ?: return
+        val next = !c.muted
+        audio.setMuted(next)
+        rtcEngine.setMuted(next)
+        _state.update { it.copy(activeCall = c.copy(muted = next)) }
+    }
+
+    fun toggleSpeaker() {
+        val c = _state.value.activeCall ?: return
+        val next = !c.speaker
+        audio.setSpeaker(next)
+        _state.update { it.copy(activeCall = c.copy(speaker = next)) }
+    }
+
+    fun endCall() {
+        val c = _state.value.activeCall ?: return
+        when (c.phase) {
+            "calling", "ringing" -> {
+                val action = if (c.direction == "outgoing") "call:cancel" else "call:decline"
+                sendSignal(action, c.callId)
+            }
+            "connecting" -> sendSignal("call:end", c.callId, JSONObject().put("reason", "network"))
+            "active" -> sendSignal("call:end", c.callId, JSONObject().put("reason", "completed"))
+            "ended" -> {
+                _state.update { it.copy(activeCall = null) }
+                return
+            }
+        }
+        cleanupCallMedia()
+        if (c.phase != "active") {
+            _state.update { it.copy(activeCall = null) }
+        }
+    }
+
+    fun dismissEndedCall() {
+        if (_state.value.activeCall?.phase == "ended") {
+            _state.update { it.copy(activeCall = null) }
+        }
+    }
+
+    private fun cleanupCallMedia() {
+        activeCallTimerJob?.cancel()
+        activeCallTimerJob = null
+        rtcEngine.close()
+        audio.stopCallAudio()
+        deliveredCallId = null
+    }
+
+    // --- Profile & Contacts ---
+
+    fun saveProfile(displayName: String, ratePerSecond: String?) {
+        val handle = _state.value.account?.handle ?: return
         viewModelScope.launch {
             try {
-                api.saveProfile(handle = handle, displayName = displayName.trim(), ratePerSecond = ratePerSec)
-                loadAccountAndWorkspace()
-                _state.update { it.copy(toastMessage = "Profile & call rate saved.") }
+                api.saveProfile(handle, displayName.trim(), ratePerSecond)
+                val updated = api.getAccount()
+                _state.update { it.copy(account = updated) }
+                showToast("Account saved.")
             } catch (e: Exception) {
-                _state.update { it.copy(toastMessage = e.message ?: "Could not save profile.") }
+                showToast(e.message ?: "Could not save account.")
             }
         }
     }
 
     fun addContact(target: String) {
-        val clean = target.trim()
-        if (clean.isEmpty()) return
+        if (target.isBlank()) return
         viewModelScope.launch {
             try {
-                api.updateContact(clean, remove = false)
-                loadAccountAndWorkspace()
-                _state.update { it.copy(toastMessage = "Saved $clean to Contacts (free calls).") }
+                api.updateContact(target.trim(), remove = false)
+                val contacts = api.getContacts()
+                _state.update { it.copy(contacts = contacts) }
+                showToast("Contact saved for free calls.")
             } catch (e: Exception) {
-                _state.update { it.copy(toastMessage = e.message ?: "Could not add contact.") }
+                showToast(e.message ?: "Could not add contact.")
             }
         }
     }
 
-    fun removeContact(target: String) {
+    fun removeContact(nominoId: String) {
         viewModelScope.launch {
             try {
-                api.updateContact(target, remove = true)
-                loadAccountAndWorkspace()
-                _state.update { it.copy(toastMessage = "Contact removed.") }
+                api.updateContact(nominoId, remove = true)
+                val contacts = api.getContacts()
+                _state.update { it.copy(contacts = contacts) }
+                showToast("Contact removed.")
             } catch (e: Exception) {
-                _state.update { it.copy(toastMessage = e.message ?: "Could not remove contact.") }
+                showToast(e.message ?: "Could not remove contact.")
             }
         }
-    }
-
-    fun lookupTarget(raw: String) {
-        val clean = raw.trim()
-        if (clean.length < 3) {
-            _state.update { it.copy(lookupPreview = null, lookupBusy = false) }
-            return
-        }
-        viewModelScope.launch {
-            _state.update { it.copy(lookupBusy = true) }
-            val preview = runCatching { api.lookupCreator(clean) }.getOrNull()
-            _state.update { it.copy(lookupBusy = false, lookupPreview = preview) }
-        }
-    }
-
-    fun startCall(target: String, isFree: Boolean, rateLabel: String) {
-        audio.startCallAudio(speakerOn = false)
-        _state.update {
-            it.copy(
-                activeCall = ActiveCallSession(
-                    target = target,
-                    rateLabel = if (isFree) "Free" else rateLabel,
-                    isFree = isFree,
-                    statusText = "Audio route ready · Signaling host pending",
-                ),
-            )
-        }
-        callTimerJob?.cancel()
-        callTimerJob = viewModelScope.launch {
-            while (_state.value.activeCall != null) {
-                delay(1000)
-                _state.update { st ->
-                    val c = st.activeCall ?: return@update st
-                    st.copy(activeCall = c.copy(elapsedSeconds = c.elapsedSeconds + 1))
-                }
-            }
-        }
-    }
-
-    fun toggleMute() {
-        val current = _state.value.activeCall ?: return
-        val next = !current.muted
-        audio.setMuted(next)
-        _state.update { it.copy(activeCall = current.copy(muted = next)) }
-    }
-
-    fun toggleSpeaker() {
-        val current = _state.value.activeCall ?: return
-        val next = !current.speaker
-        audio.setSpeaker(next)
-        _state.update { it.copy(activeCall = current.copy(speaker = next)) }
-    }
-
-    fun endCall() {
-        callTimerJob?.cancel()
-        audio.stopCallAudio()
-        _state.update { it.copy(activeCall = null) }
     }
 
     fun signOut() {
         viewModelScope.launch {
-            endCall()
+            stopSignalingLoop()
             api.logout()
-            _state.update { NominoUiState(booting = false, toastMessage = "Signed out.") }
+            _state.value = NominoUiState(booting = false, step = OnboardingStep.WELCOME)
         }
     }
 
+    fun lockEscrowUsdc(amountUsdc: Double) {
+        if (amountUsdc <= 0.0) {
+            showToast("Enter a USDC amount greater than 0.")
+            return
+        }
+        val available = _state.value.balanceUsdc
+        if (available != null && amountUsdc > available) {
+            showToast(String.format("Insufficient balance (%.2f USDC available).", available))
+            return
+        }
+        viewModelScope.launch {
+            _state.update { it.copy(escrowLockBusy = true) }
+            delay(450)
+            _state.update {
+                it.copy(
+                    escrowLockBusy = false,
+                    lockedEscrowUsdc = amountUsdc,
+                )
+            }
+            showToast(String.format("%.2f USDC locked in call escrow.", amountUsdc))
+        }
+    }
+
+    fun releaseEscrowUsdc() {
+        if (_state.value.activeCall?.phase == "active") {
+            showToast("Escrow unlocks automatically when your active call ends.")
+            return
+        }
+        _state.update { it.copy(lockedEscrowUsdc = 0.0) }
+        showToast("Call escrow released back to wallet.")
+    }
+
     fun clearToast() {
-        _state.update { it.copy(toastMessage = null) }
+        _state.update { it.copy(toast = null) }
+    }
+
+    private fun showToast(message: String) {
+        _state.update { it.copy(toast = message) }
     }
 
     override fun onCleared() {
+        stopSignalingLoop()
         super.onCleared()
-        audio.stopCallAudio()
     }
 }

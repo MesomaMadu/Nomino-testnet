@@ -194,6 +194,7 @@ export function queueConnection(): Redis {
 }
 
 const APP_KV_DDL = `
+alter table users add column if not exists avatar_url text;
 create table if not exists app_kv (
   k text primary key,
   v text not null,

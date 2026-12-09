@@ -159,11 +159,17 @@ export function useWebCall(identity: string | undefined, onHistory: () => void) 
         setNotice(
           m.code === 'already-in-call'
             ? 'You already have a call in progress.'
-            : m.code === 'confirm-rate'
-              ? 'Confirm your rate in Account before calling.'
-              : m.code === 'rate-limited'
-                ? 'Too many requests. Try again shortly.'
-                : 'The call request could not be completed.',
+            : m.code === 'user-not-found'
+              ? 'User not available on Nomino.'
+              : m.code === 'user-offline'
+                ? 'This user is currently offline.'
+                : m.code === 'self-call'
+                  ? 'You cannot call your own account.'
+                  : m.code === 'confirm-rate'
+                    ? 'Confirm your rate in Account before calling.'
+                    : m.code === 'rate-limited'
+                      ? 'Too many requests. Try again shortly.'
+                      : 'The call request could not be completed.',
         )
         return
       }
@@ -184,6 +190,8 @@ export function useWebCall(identity: string | undefined, onHistory: () => void) 
         const next: WebCall = {
           id: m.callId,
           peer: m.peer,
+          peerDisplayName: m.peerDisplayName ?? previous?.peerDisplayName ?? null,
+          peerAvatarUrl: m.peerAvatarUrl ?? previous?.peerAvatarUrl ?? null,
           direction: m.direction,
           phase: m.phase,
           ratePerSecond: m.ratePerSecond,
@@ -396,8 +404,9 @@ export function useWebCall(identity: string | undefined, onHistory: () => void) 
       if (!target) throw Error('Check the Nomino ID or handle.')
       if (pending.current || (current.current && current.current.phase !== 'ended'))
         throw Error('Finish your current call first.')
-      if (mode.current !== 'http' && ws.current?.readyState !== WebSocket.OPEN)
-        throw Error('Connecting to the calling service. Try again shortly.')
+      if (mode.current !== 'http' && ws.current?.readyState !== WebSocket.OPEN) {
+        mode.current = 'http'
+      }
       const id = crypto.randomUUID()
       commit(null)
       pending.current = id

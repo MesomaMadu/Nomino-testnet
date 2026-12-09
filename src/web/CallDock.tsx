@@ -98,7 +98,7 @@ export function CallDock({ call, onMute, onHangup, onAccept, onDecline, footer }
               <motion.div layout className="relative flex items-center gap-3 p-3.5 pr-4">
                 <div className="relative shrink-0">
                   <div className="rounded-full ring-2 ring-white/30">
-                    <Avatar name={call.peer || '?'} size={40} />
+                    <Avatar name={call.peer || '?'} src={call.peerAvatarUrl} size={40} />
                   </div>
                   <motion.span
                     aria-hidden="true"
@@ -193,7 +193,7 @@ export function CallDock({ call, onMute, onHangup, onAccept, onDecline, footer }
                       />
                     )}
                     <div className="relative rounded-full ring-2 ring-white/35 shadow-[0_12px_28px_-8px_rgba(10,18,45,0.45)]">
-                      <Avatar name={call.peer || '?'} size={62} />
+                      <Avatar name={call.peer || '?'} src={call.peerAvatarUrl} size={62} />
                     </div>
                   </div>
 

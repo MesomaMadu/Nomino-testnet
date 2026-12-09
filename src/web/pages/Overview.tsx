@@ -50,7 +50,7 @@ export function Overview(p: OverviewProps) {
   const [filter, setFilter] = useState<(typeof filterTabs)[number]>('all')
   const [copiedId, setCopiedId] = useState(false)
 
-  const filteredRows = p.rows.filter((r) => filter === 'all' || r.kind === filter).slice(0, 4)
+  const filteredRows = p.rows.filter((r) => filter === 'all' || r.kind === filter).slice(0, 7)
 
   // Compute 5-bar weekly call activity heights from the real 7d series
   const rawSeries = p.series['7d']
@@ -126,17 +126,30 @@ export function Overview(p: OverviewProps) {
             </button>
           ) : (
             p.contacts.slice(0, 6).map((c, i) => (
-              <button
-                key={`${c.name}-${i}`}
-                type="button"
-                disabled={!c.handle}
-                title={`Call ${c.name}`}
-                onClick={() => c.handle && p.onCall(c.handle)}
-                className={`relative grid h-10 w-10 place-items-center rounded-full text-[12px] font-semibold transition-transform duration-150 hover:-translate-y-0.5 active:scale-95 disabled:opacity-60 ${AVATAR_TONES[i % AVATAR_TONES.length]}`}
-              >
-                {initials(c.name)}
-                <span className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-white bg-mint" />
-              </button>
+                <button
+                  key={`${c.name}-${i}`}
+                  type="button"
+                  disabled={!c.handle}
+                  title={`Call ${c.name}${c.online ? ' (Online)' : ' (Offline)'}`}
+                  onClick={() => c.handle && p.onCall(c.handle)}
+                  className={`relative grid h-10 w-10 place-items-center rounded-full text-[12px] font-semibold transition-transform duration-150 hover:-translate-y-0.5 active:scale-95 disabled:opacity-60 ${AVATAR_TONES[i % AVATAR_TONES.length]}`}
+                >
+                  {c.avatarUrl ? (
+                    <img src={c.avatarUrl} alt={c.name} className="h-full w-full rounded-full object-cover" />
+                  ) : (
+                    initials(c.name)
+                  )}
+                  <span className="absolute -bottom-0.5 -right-0.5 flex h-3 w-3 items-center justify-center">
+                    {c.online && (
+                      <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-mint opacity-75" />
+                    )}
+                    <span
+                      className={`relative inline-flex h-2.5 w-2.5 rounded-full border-2 border-white ${
+                        c.online ? 'bg-[#10b981]' : 'bg-[#cbd5e1]'
+                      }`}
+                    />
+                  </span>
+                </button>
             ))
           )}
           <button
@@ -428,9 +441,13 @@ export function Overview(p: OverviewProps) {
                 >
                   <div className="flex min-w-0 items-center gap-3">
                     <span
-                      className={`grid h-9 w-9 shrink-0 place-items-center rounded-full text-[12px] font-semibold ${AVATAR_TONES[idx % AVATAR_TONES.length]}`}
+                      className={`grid h-9 w-9 shrink-0 place-items-center overflow-hidden rounded-full text-[12px] font-semibold ${AVATAR_TONES[idx % AVATAR_TONES.length]}`}
                     >
-                      {initials(r.name)}
+                      {r.avatarUrl ? (
+                        <img src={r.avatarUrl} alt={r.name} className="h-full w-full object-cover" />
+                      ) : (
+                        initials(r.name)
+                      )}
                     </span>
                     <div className="min-w-0">
                       <div className="truncate text-[14px] font-semibold text-ink">{r.name}</div>

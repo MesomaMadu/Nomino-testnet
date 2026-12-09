@@ -134,15 +134,15 @@ export function initialsOf(name: string): string {
   return letters.toUpperCase()
 }
 
-export function Avatar({ name, size = 44 }: { name: string; size?: number }) {
+export function Avatar({ name, src, size = 44 }: { name: string; src?: string | null; size?: number }) {
   let h = 0
   for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) >>> 0
   return (
     <span
-      className="grid shrink-0 place-items-center rounded-full font-semibold"
+      className="grid shrink-0 place-items-center overflow-hidden rounded-full font-semibold text-ink"
       style={{ width: size, height: size, background: AVATAR_TONES[h % AVATAR_TONES.length], fontSize: size > 42 ? 14 : 13 }}
     >
-      {initialsOf(name)}
+      {src ? <img src={src} alt={name} className="h-full w-full object-cover" /> : initialsOf(name)}
     </span>
   )
 }

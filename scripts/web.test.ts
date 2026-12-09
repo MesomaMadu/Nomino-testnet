@@ -31,19 +31,20 @@ import {
 } from '../packages/shared/src/nomino-id.ts'
 import { transition } from '../apps/server/src/web/lifecycle.ts'
 
-test('generated IDs round-trip without tying identity to a handle or wallet', () => {
+test('generated IDs are numeric and round-trip without tying identity to a handle or wallet', () => {
   const ids = new Set(Array.from({ length: 1000 }, generateId))
   assert.equal(ids.size, 1000)
   for (const id of ids) {
     assert.equal(id.length, CALL.NOMINO_ID_RANDOM_CHARS + 1)
-    assert.equal(normalizeId(formatId(id).toLowerCase()), id)
+    assert.match(id, /^\d{12}$/)
+    assert.equal(normalizeId(formatId(id)), id)
   }
   const body = '01010101010'
   const id = body + checkCharacter(body)
-  assert.equal(normalizeId(formatId(id).replace(/0/g, 'o').replace(/1/g, 'L').replace(/-/g, ' ')), id)
+  assert.equal(normalizeId(formatId(id).replace(/-/g, ' ')), id)
   assert.equal(dialTarget('@AlEX_2'), '@alex_2')
 })
-test('every single-character substitution is rejected before dialing', () => {
+test('every single-digit substitution is rejected before dialing', () => {
   const id = generateId()
   for (let i = 0; i < id.length; i++)
     for (const c of CALL.ID_ALPHABET)
@@ -51,7 +52,7 @@ test('every single-character substitution is rejected before dialing', () => {
         assert.equal(dialTarget(id.slice(0, i) + c + id.slice(i + 1)), null)
       }
 })
-test('adjacent body swaps detect 30 of 31 possible distinct symbols', () => {
+test('every adjacent digit transposition is detected before dialing', () => {
   for (let pos = 0; pos < CALL.NOMINO_ID_RANDOM_CHARS - 1; pos++) {
     let missed = 0
     for (const c of CALL.ID_ALPHABET.slice(1)) {
@@ -62,7 +63,7 @@ test('adjacent body swaps detect 30 of 31 possible distinct symbols', () => {
       chars[pos + 1] = c
       if (normalizeId(chars.join('') + checksum)) missed++
     }
-    assert.equal(missed, 1)
+    assert.equal(missed, 0)
   }
 })
 test('rate entry rounds to nearest whole unit per second and preserves dust', () => {

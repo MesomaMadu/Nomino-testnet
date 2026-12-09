@@ -1,8 +1,9 @@
-import { useState } from 'react'
-import { dialTarget } from '@shared/nomino-id'
+import { useEffect, useState } from 'react'
+import { dialTarget, formatId } from '@shared/nomino-id'
+import { api } from '@/lib/api'
 import { Avatar, BG, Icon, IconButton, Pill, PrimaryButton, Screen } from '@/ui/kit'
 import { labelTarget } from '@/web/workspace-format'
-import type { Contact } from '@/web/workspace-types'
+import type { Contact, UserLookup } from '@/web/workspace-types'
 
 export function MobileDialSheet({
   initial,
@@ -22,7 +23,42 @@ export function MobileDialSheet({
   const [value, setValue] = useState(initial)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const target = dialTarget(value)
+  const [lookupRecord, setLookupRecord] = useState<{ target: string; data: UserLookup | null } | null>(null)
+  const trimmed = value.trim()
+  const target =
+    dialTarget(trimmed) ??
+    (/^[a-z0-9_]{3,20}$/i.test(trimmed) ? dialTarget(`@${trimmed}`) : null)
+
+  useEffect(() => {
+    if (!target) return
+    let cancelled = false
+    const timer = setTimeout(() => {
+      void api<UserLookup>(`/web/lookup/${encodeURIComponent(target)}`)
+        .then((res) => {
+          if (!cancelled) setLookupRecord({ target, data: res })
+        })
+        .catch(() => {
+          if (!cancelled) setLookupRecord({ target, data: null })
+        })
+    }, 260)
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+    }
+  }, [target])
+
+  const lookup = target && lookupRecord?.target === target ? lookupRecord.data : null
+  const lookupState: 'idle' | 'loading' | 'done' = !target
+    ? 'idle'
+    : lookupRecord?.target === target
+      ? lookupRecord.data !== null
+        ? 'done'
+        : 'idle'
+      : 'loading'
+
+  const notAvailable = lookupState === 'done' && lookup !== null && !lookup.exists
+  const isSelf = lookupState === 'done' && Boolean(lookup?.isSelf)
+  const canDial = Boolean(target && !busy && rateConfirmed && !notAvailable && !isSelf && lookupState !== 'loading')
 
   async function start(dest: string) {
     if (!dest || busy) return
@@ -79,7 +115,7 @@ export function MobileDialSheet({
             id="mobile-dial"
             autoFocus
             className="field"
-            placeholder="XXXX-XXXX-XXXX or @handle"
+            placeholder="Search for ID or @"
             value={value}
             onChange={(e) => {
               setValue(e.target.value)
@@ -90,7 +126,47 @@ export function MobileDialSheet({
             autoComplete="off"
           />
           {value && !target && (
-            <p className="mt-2 text-[13px] text-mute">Enter a full 12-character Nomino ID or an @handle.</p>
+            <p className="mt-2 text-[13px] text-mute">Enter a 12-digit Nomino ID or an @handle.</p>
+          )}
+          {target && lookupState === 'loading' && (
+            <div className="mt-3 flex items-center gap-2.5 rounded-card bg-canvas px-4 py-3 text-[13px] text-mute">
+              <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-brand border-t-transparent" />
+              Checking Nomino directory…
+            </div>
+          )}
+          {target && notAvailable && (
+            <div className="mt-3 rounded-card bg-badSoft px-4 py-3 text-[13px] font-medium text-bad">
+              User not available. No Nomino account matches {labelTarget(target)}.
+            </div>
+          )}
+          {target && isSelf && (
+            <div className="mt-3 rounded-card bg-canvas px-4 py-3 text-[13px] text-mute">
+              That is your own Nomino account.
+            </div>
+          )}
+          {target && lookup?.exists && !isSelf && (
+            <div className="mt-3 flex items-center gap-3 rounded-card bg-canvas p-3.5">
+              <div className="relative">
+                <Avatar
+                  name={lookup.displayName || (lookup.handle ? `@${lookup.handle}` : formatId(lookup.nominoId ?? target))}
+                  src={lookup.avatarUrl}
+                  size={42}
+                />
+                <span
+                  className={`absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-canvas ${
+                    lookup.online ? 'bg-mint' : 'bg-[#cbd5e1]'
+                  }`}
+                />
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-[15px] font-semibold">
+                  {lookup.displayName || (lookup.handle ? `@${lookup.handle}` : formatId(lookup.nominoId ?? target))}
+                </div>
+                <div className="truncate text-[12px] text-mute">
+                  {lookup.online ? 'Online now' : 'Offline'} · {lookup.isContact ? 'Free contact' : 'Per-second USDC'}
+                </div>
+              </div>
+            </div>
           )}
           {error && (
             <p role="alert" className="mt-2 text-sm text-bad">
@@ -124,7 +200,14 @@ export function MobileDialSheet({
                       onClick={() => void start(c.nominoId)}
                       className="flex w-full items-center gap-3 rounded-card bg-canvas p-3.5 text-left transition active:scale-[0.98] disabled:opacity-50"
                     >
-                      <Avatar name={label} size={40} />
+                      <div className="relative">
+                        <Avatar name={label} src={c.avatarUrl} size={40} />
+                        <span
+                          className={`absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-canvas ${
+                            c.online ? 'bg-mint' : 'bg-[#cbd5e1]'
+                          }`}
+                        />
+                      </div>
                       <div className="min-w-0 flex-1">
                         <div className="truncate text-[15px] font-semibold">{label}</div>
                         <div className="truncate text-[13px] text-mute">{sub}</div>
@@ -142,8 +225,8 @@ export function MobileDialSheet({
       </div>
 
       <div className="fixed inset-x-0 bottom-0 z-20 mx-auto flex max-w-[430px] gap-3 bg-gradient-to-t from-white from-70% to-white/0 px-5 pb-7 pt-6">
-        <PrimaryButton disabled={!target || busy || !rateConfirmed} onClick={() => target && void start(target)}>
-          {busy ? 'Calling…' : 'Start voice call'}
+        <PrimaryButton disabled={!canDial} onClick={() => target && canDial && void start(lookup?.nominoId ?? target)}>
+          {busy ? 'Calling…' : notAvailable ? 'User not available' : 'Start voice call'}
         </PrimaryButton>
       </div>
     </Screen>

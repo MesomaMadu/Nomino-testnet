@@ -179,17 +179,19 @@ function AlertsMenu({ alerts, onPage }: { alerts: AlertItem[]; onPage: (p: WebPa
 
 function ProfileMenu({
   handle,
+  avatarUrl,
   onPage,
   onSignOut,
   onOpenPhoto,
 }: {
   handle: string
+  avatarUrl?: string | null
   onPage: (p: WebPage) => void
   onSignOut: () => void
   onOpenPhoto: () => void
 }) {
   const [open, setOpen] = useState(false)
-  const { photo } = useProfilePhoto(handle)
+  const { photo } = useProfilePhoto(handle, avatarUrl)
   const initials = initialsFor(handle)
 
   return (
@@ -278,6 +280,7 @@ export interface FrameProps {
   page: WebPage
   onPage: (p: WebPage) => void
   handle: string
+  avatarUrl?: string | null
   alerts: AlertItem[]
   onNewCall: () => void
   newCallDisabled?: boolean
@@ -286,7 +289,7 @@ export interface FrameProps {
   children: ReactNode
 }
 
-export function Frame({ page, onPage, handle, alerts, onNewCall, newCallDisabled, onSearch, onSignOut, children }: FrameProps) {
+export function Frame({ page, onPage, handle, avatarUrl, alerts, onNewCall, newCallDisabled, onSearch, onSignOut, children }: FrameProps) {
   const [q, setQ] = useState('')
   const [photoModalOpen, setPhotoModalOpen] = useState(false)
 
@@ -351,6 +354,7 @@ export function Frame({ page, onPage, handle, alerts, onNewCall, newCallDisabled
 
               <ProfileMenu
                 handle={handle}
+                avatarUrl={avatarUrl}
                 onPage={onPage}
                 onSignOut={onSignOut}
                 onOpenPhoto={() => setPhotoModalOpen(true)}
