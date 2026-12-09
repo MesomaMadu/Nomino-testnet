@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { Bell, Camera, Clock, Home, LogOut, Phone, Search, UserRound, Wallet } from 'lucide-react'
+import { Bell, Camera, Clock, Home, LogOut, Phone, Search, Settings, UserRound, Wallet } from 'lucide-react'
 import { ProfilePhotoModal, useProfilePhoto } from '@/components/ProfilePhotoModal'
 import { LogoMark } from '@/ui/kit'
 import { EASE, SILK } from '@/ui/motion'
@@ -13,10 +13,10 @@ const NAV: { id: WebPage; label: string; Icon: typeof Home }[] = [
   { id: 'overview', label: 'Overview', Icon: Home },
   { id: 'calls', label: 'Calls', Icon: Clock },
   { id: 'wallet', label: 'Wallet', Icon: Wallet },
-  { id: 'account', label: 'Account', Icon: UserRound },
+  { id: 'account', label: 'Settings', Icon: Settings },
 ]
 
-const TITLE: Record<WebPage, string> = { overview: 'Overview', calls: 'Calls', wallet: 'Wallet', account: 'Account' }
+const TITLE: Record<WebPage, string> = { overview: 'Overview', calls: 'Calls', wallet: 'Wallet', account: 'Settings' }
 
 function initialsFor(handle: string): string {
   const clean = handle.replace(/^@/, '').trim()
@@ -183,12 +183,14 @@ function ProfileMenu({
   onPage,
   onSignOut,
   onOpenPhoto,
+  onOpenAccountContacts,
 }: {
   handle: string
   avatarUrl?: string | null
   onPage: (p: WebPage) => void
   onSignOut: () => void
   onOpenPhoto: () => void
+  onOpenAccountContacts?: () => void
 }) {
   const [open, setOpen] = useState(false)
   const { photo } = useProfilePhoto(handle, avatarUrl)
@@ -252,11 +254,22 @@ function ProfileMenu({
                 type="button"
                 onClick={() => {
                   setOpen(false)
-                  onPage('account')
+                  if (onOpenAccountContacts) onOpenAccountContacts()
+                  else onPage('account')
                 }}
                 className="flex h-10 w-full items-center gap-2.5 rounded-xl px-3 text-left text-[13px] font-medium text-ink transition-colors hover:bg-canvas"
               >
                 <UserRound size={16} strokeWidth={1.6} /> Account &amp; Contacts
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setOpen(false)
+                  onPage('account')
+                }}
+                className="flex h-10 w-full items-center gap-2.5 rounded-xl px-3 text-left text-[13px] font-medium text-ink transition-colors hover:bg-canvas"
+              >
+                <Settings size={16} strokeWidth={1.6} /> Settings
               </button>
               <button
                 type="button"
@@ -286,12 +299,31 @@ export interface FrameProps {
   newCallDisabled?: boolean
   onSearch: (q: string) => void
   onSignOut: () => void
+  onOpenAccountContacts?: () => void
+  photoModalOpen?: boolean
+  onPhotoModalChange?: (open: boolean) => void
   children: ReactNode
 }
 
-export function Frame({ page, onPage, handle, avatarUrl, alerts, onNewCall, newCallDisabled, onSearch, onSignOut, children }: FrameProps) {
+export function Frame({
+  page,
+  onPage,
+  handle,
+  avatarUrl,
+  alerts,
+  onNewCall,
+  newCallDisabled,
+  onSearch,
+  onSignOut,
+  onOpenAccountContacts,
+  photoModalOpen: controlledPhotoOpen,
+  onPhotoModalChange,
+  children,
+}: FrameProps) {
   const [q, setQ] = useState('')
-  const [photoModalOpen, setPhotoModalOpen] = useState(false)
+  const [internalPhotoOpen, setInternalPhotoOpen] = useState(false)
+  const photoModalOpen = controlledPhotoOpen ?? internalPhotoOpen
+  const setPhotoModalOpen = onPhotoModalChange ?? setInternalPhotoOpen
 
   return (
     <>
@@ -358,6 +390,7 @@ export function Frame({ page, onPage, handle, avatarUrl, alerts, onNewCall, newC
                 onPage={onPage}
                 onSignOut={onSignOut}
                 onOpenPhoto={() => setPhotoModalOpen(true)}
+                onOpenAccountContacts={onOpenAccountContacts}
               />
             </div>
           </header>

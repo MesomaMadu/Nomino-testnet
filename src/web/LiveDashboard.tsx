@@ -6,6 +6,7 @@ import { Overview } from './pages/Overview'
 import { WalletPage } from './pages/Wallet'
 import { CallsPage } from './pages/Calls'
 import { LiveAccount } from './LiveAccount'
+import { AccountContactsModal } from './AccountContactsModal'
 import { LiveCallDialog, LiveCallDock, perform } from './LiveCalls'
 import { buildAllSeries } from './series'
 import { navigate } from './navigation'
@@ -32,6 +33,8 @@ export function LiveDashboard(props: WorkspaceProps & { account: Account; page: 
   const [filter,setFilter] = useState<CallFilter>('all')
   const [target,setTarget] = useState<string | null>(() => sessionStorage.getItem('nomino:pending-target'))
   const [copied,setCopied] = useState(false)
+  const [accountModalOpen,setAccountModalOpen] = useState(false)
+  const [photoModalOpen,setPhotoModalOpen] = useState(false)
   const [now] = useState(() => Date.now())
   const [today] = useState(() => new Date().toDateString())
   const rows = useMemo(() => recents.map(rowFor),[recents])
@@ -47,15 +50,16 @@ export function LiveDashboard(props: WorkspaceProps & { account: Account; page: 
   const table = {rows,onCall:openCall,reclaimBusy:false,onReclaim:()=>{}}
   const network = arcTestnet.name
   return <>
-    <Frame page={page} onPage={navigate} handle={account.handle ?? ''} avatarUrl={account.avatarUrl} alerts={setup ? [{id:'profile',tone:'info',title:'Confirm your call rate',body:'Open Account to enable test calls.',page:'account'}] : []}
-      onNewCall={()=>openCall()} newCallDisabled={!!props.call && props.call.phase !== 'ended'} onSearch={q=>{setQuery(q);setFilter('all');navigate('calls')}} onSignOut={()=>void perform(props.onSignOut)}>
+    <Frame page={page} onPage={navigate} handle={account.handle ?? ''} avatarUrl={account.avatarUrl} alerts={setup ? [{id:'profile',tone:'info',title:'Confirm your call rate',body:'Open Settings to enable test calls.',page:'account'}] : []}
+      onNewCall={()=>openCall()} newCallDisabled={!!props.call && props.call.phase !== 'ended'} onSearch={q=>{setQuery(q);setFilter('all');navigate('calls')}} onSignOut={()=>void perform(props.onSignOut)}
+      onOpenAccountContacts={()=>setAccountModalOpen(true)} photoModalOpen={photoModalOpen} onPhotoModalChange={setPhotoModalOpen}>
       {props.notice && <p role="status" className="mb-3 rounded-2xl bg-canvas p-3 text-sm">{props.notice}</p>}
       {page==='overview' && <Overview {...table} balance={balance} network={network} series={series} escrow={0} spentToday={sum(todayCalls,'outgoing')} earnedToday={sum(todayCalls,'incoming')}
         callsToday={{spent:todayCalls.filter(c=>c.direction==='outgoing').length,earned:todayCalls.filter(c=>c.direction==='incoming').length}}
         contacts={contacts.map(c=>({name:c.displayName || labelTarget(c.nominoId),sub:c.handle ? '@'+c.handle : 'Contact',handle:c.nominoId,avatarUrl:c.avatarUrl ?? null,online:Boolean(c.online)}))}
         handle={account.handle ?? ''} nominoId={formatId(account.nominoId)}
         rateLabel={account.ratePerSecond ? `Rate · $${(Number(account.ratePerSecond) * 60 / 1e6).toFixed(5)}/min` : 'Default rate · $0.00006/min'}
-        setup={setup} onPage={navigate} faucetUrl={faucet}/>}
+        setup={setup} onPage={navigate} onOpenContacts={()=>setAccountModalOpen(true)} faucetUrl={faucet}/>}
       {page==='calls' && <CallsPage {...table} totals={{spent:sum(recents,'outgoing'),earned:sum(recents,'incoming'),calls:recents.length,talkMinutes:recents.reduce((n,c)=>n+(c.seconds ?? 0),0)/60}} query={query} onQuery={setQuery} filter={filter} onFilter={setFilter}/>}
       {page==='wallet' && <WalletPage addressShort={shortAddr(account.address)} copied={copied} onCopy={()=>void perform(copy)} balance={balance} network={network}
         escrow={0} inCall={props.call?.phase==='active'} activity={rows.filter(r=>r.tone!=='none').map(r=>({id:r.id,title:r.name,when:r.when,amount:r.amount,tone:r.tone==='earn'?'earn':'pay'}))}
@@ -63,6 +67,17 @@ export function LiveDashboard(props: WorkspaceProps & { account: Account; page: 
         wrongChain={props.wrongChain} switching={switching} onSwitch={()=>void perform(async()=>{setSwitching(true);try{await props.onSwitch()}finally{setSwitching(false)}})}/>}
       {page==='account' && <LiveAccount {...props} />}
     </Frame>
+    <AccountContactsModal
+      open={accountModalOpen}
+      account={account}
+      contacts={contacts}
+      onClose={() => setAccountModalOpen(false)}
+      onOpenPhoto={() => setPhotoModalOpen(true)}
+      onSaveProfile={props.onSaveProfile}
+      onAddContact={props.onAddContact}
+      onRemoveContact={props.onRemoveContact}
+      onCall={openCall}
+    />
     {target!==null && (!props.call || props.call.phase==='ended') && <LiveCallDialog initial={target} onClose={()=>setTarget(null)} actions={props}/>}
     {props.call && <LiveCallDock call={props.call} actions={props}/>}
   </>

@@ -348,54 +348,18 @@ fun PeerAvatar(
             }
         }
 
-        if (online != null) {
-            val dotSize = (size.value * 0.27f).coerceIn(10f, 16f).dp
+        if (online == true) {
+            val dotSize = (size.value * 0.27f).coerceIn(10f, 15f).dp
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .offset(x = 2.dp, y = 2.dp)
-                    .size(dotSize + 6.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (online) {
-                    val pulseTransition = rememberInfiniteTransition(label = "live_online_beacon")
-                    val ringScale by pulseTransition.animateFloat(
-                        initialValue = 0.85f,
-                        targetValue = 1.95f,
-                        animationSpec = infiniteRepeatable(
-                            animation = tween(durationMillis = 2200, easing = SilkEasing),
-                            repeatMode = RepeatMode.Restart,
-                        ),
-                        label = "online_ring_scale",
-                    )
-                    val ringAlpha by pulseTransition.animateFloat(
-                        initialValue = 0.65f,
-                        targetValue = 0f,
-                        animationSpec = infiniteRepeatable(
-                            animation = tween(durationMillis = 2200, easing = SilkEasing),
-                            repeatMode = RepeatMode.Restart,
-                        ),
-                        label = "online_ring_alpha",
-                    )
-                    Box(
-                        modifier = Modifier
-                            .size(dotSize)
-                            .scale(ringScale)
-                            .alpha(ringAlpha)
-                            .clip(CircleShape)
-                            .background(NominoMint),
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .size(dotSize)
-                        .clip(CircleShape)
-                        .background(onlineBorderColor)
-                        .padding(2.dp)
-                        .clip(CircleShape)
-                        .background(if (online) Color(0xFF10B981) else Color(0xFFCBD5E1)),
-                )
-            }
+                    .size(dotSize)
+                    .clip(CircleShape)
+                    .background(onlineBorderColor)
+                    .padding(2.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFF10B981)),
+            )
         }
     }
 }

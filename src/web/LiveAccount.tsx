@@ -1,8 +1,7 @@
 import { useState } from 'react'
 import { toast } from 'sonner'
-import { Check, LogOut } from 'lucide-react'
+import { LogOut } from 'lucide-react'
 import { CALL } from '@shared/config/call'
-import { dialTarget } from '@shared/nomino-id'
 import { NotificationsPanel } from './AccountPanels'
 import { perform } from './LiveCalls'
 import { Card, Check1, Ring } from './pages/Account'
@@ -13,7 +12,6 @@ const button = 'mt-3 h-11 rounded-full bg-ink px-6 text-[14px] font-semibold tex
 export function LiveAccount({ account, ...actions }: WorkspaceProps & { account: Account }) {
   const initial = account.ratePerSecond ?? String(CALL.DEFAULT_RATE_PER_SECOND)
   const [rate, setRate] = useState(initial)
-  const [contact, setContact] = useState('')
   const [busy, setBusy] = useState(false)
   const validRate = /^\d{1,12}$/.test(rate) && BigInt(rate) >= CALL.MIN_RATE_PER_SECOND && BigInt(rate) <= CALL.MAX_RATE_PER_SECOND
   const saved = account.rateConfirmed && rate === initial
@@ -36,13 +34,6 @@ export function LiveAccount({ account, ...actions }: WorkspaceProps & { account:
     <Card title="Get ready" subtitle="Set up your account for test calls.">
       <Ring done={steps.filter(Boolean).length} total={steps.length} />
       <ul className="mt-3 divide-y divide-hair">{['Choose a username','Link your wallet','Confirm your incoming rate'].map((label,i) => <Check1 key={label} done={steps[i]}>{label}</Check1>)}</ul>
-    </Card>
-    <Card title="Contacts" subtitle="People you add can call you for free.">
-      <form onSubmit={e => {e.preventDefault(); const target = dialTarget(contact); if (target) void save(async () => {await actions.onAddContact?.(target);setContact('')},'Contact saved.')}}>
-        <input className="field" aria-label="Contact ID or handle" placeholder="Nomino ID or @handle" value={contact} onChange={e => setContact(e.target.value)} />
-        <button className={button} disabled={busy || !dialTarget(contact)}>Add contact</button>
-      </form>
-      <ul className="mt-3 divide-y divide-hair">{actions.contacts?.map(c => <li key={c.nominoId} className="flex items-center gap-2 py-2"><Check size={15}/>{labelTarget(c.nominoId)}<button disabled={busy} className="ml-auto text-brand" onClick={() => void save(() => actions.onRemoveContact?.(c.nominoId), 'Contact removed.')}>Remove</button></li>)}</ul>
     </Card>
     {actions.onEnableNotifications && <NotificationsPanel actions={actions} run={perform} />}
     <Card title="Session" subtitle={`Signed in as @${account.handle ?? labelTarget(account.nominoId)}.`} icon={<LogOut size={19} />}>

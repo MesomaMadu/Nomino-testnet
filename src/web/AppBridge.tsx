@@ -196,7 +196,7 @@ function Client() {
         }}
         onCall={async (target) => {
           if (!account.data?.rateConfirmed)
-            throw Error('Open Account to confirm your incoming call rate first.')
+            throw Error('Open Settings to confirm your incoming call rate first.')
           await live.onCall(target)
         }}
         onSaveProfile={async (p) => {

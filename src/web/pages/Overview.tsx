@@ -18,6 +18,7 @@ export interface OverviewProps {
   /** Setup steps done out of the total, or null once everything is set up. */
   setup: { done: number; total: number } | null
   onPage: (p: WebPage) => void
+  onOpenContacts?: () => void
   onCall: (handle: string) => void
   onReclaim: (row: WebCallRow) => void
   reclaimBusy: boolean
@@ -119,7 +120,7 @@ export function Overview(p: OverviewProps) {
           {p.contacts.length === 0 ? (
             <button
               type="button"
-              onClick={() => p.onPage('account')}
+              onClick={() => (p.onOpenContacts ? p.onOpenContacts() : p.onPage('account'))}
               className="px-2 text-[12px] font-medium text-mute transition-colors hover:text-ink"
             >
               Add saved contacts for free calls
@@ -130,7 +131,7 @@ export function Overview(p: OverviewProps) {
                   key={`${c.name}-${i}`}
                   type="button"
                   disabled={!c.handle}
-                  title={`Call ${c.name}${c.online ? ' (Online)' : ' (Offline)'}`}
+                  title={`Call ${c.name}${c.online ? ' (Active)' : ''}`}
                   onClick={() => c.handle && p.onCall(c.handle)}
                   className={`relative grid h-10 w-10 place-items-center rounded-full text-[12px] font-semibold transition-transform duration-150 hover:-translate-y-0.5 active:scale-95 disabled:opacity-60 ${AVATAR_TONES[i % AVATAR_TONES.length]}`}
                 >
@@ -139,22 +140,15 @@ export function Overview(p: OverviewProps) {
                   ) : (
                     initials(c.name)
                   )}
-                  <span className="absolute -bottom-0.5 -right-0.5 flex h-3 w-3 items-center justify-center">
-                    {c.online && (
-                      <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-mint opacity-75" />
-                    )}
-                    <span
-                      className={`relative inline-flex h-2.5 w-2.5 rounded-full border-2 border-white ${
-                        c.online ? 'bg-[#10b981]' : 'bg-[#cbd5e1]'
-                      }`}
-                    />
-                  </span>
+                  {c.online && (
+                    <span className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-white bg-[#10b981]" />
+                  )}
                 </button>
             ))
           )}
           <button
             type="button"
-            onClick={() => p.onPage('account')}
+            onClick={() => (p.onOpenContacts ? p.onOpenContacts() : p.onPage('account'))}
             aria-label="Manage contacts"
             className="grid h-7 w-7 place-items-center rounded-full text-mute transition-colors hover:bg-canvas hover:text-ink"
           >
