@@ -102,18 +102,33 @@ class NominoViewModel(application: Application) : AndroidViewModel(application) 
             sendSignal("rtc:ice", callId, JSONObject().put("candidate", candidate))
         },
         onConnected = { callId ->
-            _state.update { s ->
-                if (s.activeCall?.callId == callId) {
-                    s.copy(activeCall = s.activeCall.copy(audioConnected = true))
-                } else s
+            viewModelScope.launch {
+                _state.update { s ->
+                    if (s.activeCall?.callId == callId) {
+                        s.copy(activeCall = s.activeCall.copy(audioConnected = true))
+                    } else s
+                }
+                sendSignal("media:ready", callId)
             }
-            sendSignal("media:ready", callId)
         },
         onFailed = { callId ->
-            val current = _state.value.activeCall
-            if (current?.callId == callId && current.phase != "ended") {
-                sendSignal("call:end", callId, JSONObject().put("reason", "network"))
-                showToast("Audio connection dropped.")
+            viewModelScope.launch {
+                val current = _state.value.activeCall
+                if (current?.callId == callId && current.phase != "ended") {
+                    sendSignal("call:end", callId, JSONObject().put("reason", "network"))
+                    cleanupCallMedia()
+                    if (current.phase == "active") {
+                        _state.update {
+                            it.copy(
+                                activeCall = current.copy(phase = "ended", reason = "network"),
+                                lockedEscrowUsdc = 0.0,
+                            )
+                        }
+                    } else {
+                        _state.update { it.copy(activeCall = null, lockedEscrowUsdc = 0.0) }
+                        showToast("Audio connection could not be established.")
+                    }
+                }
             }
         },
     )
@@ -554,10 +569,7 @@ class NominoViewModel(application: Application) : AndroidViewModel(application) 
     private fun stopSignalingLoop() {
         signalPollJob?.cancel()
         signalPollJob = null
-        activeCallTimerJob?.cancel()
-        activeCallTimerJob = null
-        rtcEngine.close()
-        audio.stopCallAudio()
+        cleanupCallMedia()
     }
 
     private fun sendSignal(type: String, callId: String, extra: JSONObject = JSONObject()) {
@@ -586,6 +598,21 @@ class NominoViewModel(application: Application) : AndroidViewModel(application) 
         when (type) {
             "error" -> {
                 val code = pkt.optString("code")
+                if (code == "call-ended") {
+                    val current = _state.value.activeCall
+                    if (current != null && (callId.isBlank() || current.callId == callId)) {
+                        cleanupCallMedia()
+                        _state.update {
+                            it.copy(
+                                activeCall = if (current.phase == "active") {
+                                    current.copy(phase = "ended", reason = "completed")
+                                } else null,
+                                lockedEscrowUsdc = 0.0,
+                            )
+                        }
+                    }
+                    return
+                }
                 val msg = when (code) {
                     "user-not-found" -> "User not available on Nomino."
                     "user-offline" -> "This user is currently offline."
@@ -597,7 +624,7 @@ class NominoViewModel(application: Application) : AndroidViewModel(application) 
                 val current = _state.value.activeCall
                 if (current == null || current.callId == callId || current.phase == "calling") {
                     cleanupCallMedia()
-                    _state.update { it.copy(activeCall = null) }
+                    _state.update { it.copy(activeCall = null, lockedEscrowUsdc = 0.0) }
                 }
                 showToast(msg)
             }
@@ -634,7 +661,11 @@ class NominoViewModel(application: Application) : AndroidViewModel(application) 
                     ratePerSecond = rate,
                     isFreeContact = rate == 0L,
                     budgetUsdc = budget,
-                    seconds = if (phase == "active" || phase == "ended") (elapsedMs / 1000L).toInt() else 0,
+                    seconds = when (phase) {
+                        "active" -> (elapsedMs / 1000L).toInt()
+                        "ended" -> maxOf(prevSame?.seconds ?: 0, (elapsedMs / 1000L).toInt())
+                        else -> 0
+                    },
                     muted = prevSame?.muted ?: false,
                     speaker = prevSame?.speaker ?: false,
                     reason = reason,
@@ -654,9 +685,9 @@ class NominoViewModel(application: Application) : AndroidViewModel(application) 
                     sendSignal("call:delivered", callId)
                 }
 
-                // When call transitions to connecting, request TURN/STUN config and start audio routing
+                // When call transitions to connecting, request TURN/STUN config and start audio routing off main thread
                 if (phase == "connecting" && prevSame?.phase != "connecting") {
-                    audio.startCallAudio(nextCall.speaker)
+                    viewModelScope.launch(Dispatchers.IO) { audio.startCallAudio(nextCall.speaker) }
                     sendSignal("rtc:config", callId)
                 }
 
@@ -669,6 +700,21 @@ class NominoViewModel(application: Application) : AndroidViewModel(application) 
 
                 if (phase == "ended") {
                     cleanupCallMedia()
+                    val hadLiveTalk = prevSame?.phase == "active" ||
+                        (prevSame?.phase == "ended" && prevSame.reason == "completed") ||
+                        nextCall.seconds > 0
+                    if (!hadLiveTalk) {
+                        // Cancelled / declined / no_answer / failed before audio started: dismiss immediately!
+                        _state.update { it.copy(activeCall = null, lockedEscrowUsdc = 0.0) }
+                        val endMsg = when (reason) {
+                            "declined" -> "Call declined."
+                            "cancelled" -> "Call cancelled."
+                            "no_answer" -> "No answer."
+                            "busy" -> "User is on another call."
+                            else -> "Call disconnected."
+                        }
+                        showToast(endMsg)
+                    }
                     _state.value.account?.let { loadWorkspaceData(it) }
                 }
             }
@@ -753,7 +799,7 @@ class NominoViewModel(application: Application) : AndroidViewModel(application) 
     fun acceptIncomingCall() {
         val c = _state.value.activeCall ?: return
         if (!c.isIncomingRinging) return
-        audio.startCallAudio(c.speaker)
+        viewModelScope.launch(Dispatchers.IO) { audio.startCallAudio(c.speaker) }
         sendSignal("call:answer", c.callId)
     }
 
@@ -761,13 +807,13 @@ class NominoViewModel(application: Application) : AndroidViewModel(application) 
         val c = _state.value.activeCall ?: return
         sendSignal("call:decline", c.callId)
         cleanupCallMedia()
-        _state.update { it.copy(activeCall = null) }
+        _state.update { it.copy(activeCall = null, lockedEscrowUsdc = 0.0) }
     }
 
     fun toggleMute() {
         val c = _state.value.activeCall ?: return
         val next = !c.muted
-        audio.setMuted(next)
+        viewModelScope.launch(Dispatchers.IO) { audio.setMuted(next) }
         rtcEngine.setMuted(next)
         _state.update { it.copy(activeCall = c.copy(muted = next)) }
     }
@@ -775,7 +821,7 @@ class NominoViewModel(application: Application) : AndroidViewModel(application) 
     fun toggleSpeaker() {
         val c = _state.value.activeCall ?: return
         val next = !c.speaker
-        audio.setSpeaker(next)
+        viewModelScope.launch(Dispatchers.IO) { audio.setSpeaker(next) }
         _state.update { it.copy(activeCall = c.copy(speaker = next)) }
     }
 
@@ -789,28 +835,38 @@ class NominoViewModel(application: Application) : AndroidViewModel(application) 
             "connecting" -> sendSignal("call:end", c.callId, JSONObject().put("reason", "network"))
             "active" -> sendSignal("call:end", c.callId, JSONObject().put("reason", "completed"))
             "ended" -> {
-                _state.update { it.copy(activeCall = null) }
+                _state.update { it.copy(activeCall = null, lockedEscrowUsdc = 0.0) }
                 return
             }
         }
         cleanupCallMedia()
-        if (c.phase != "active") {
-            _state.update { it.copy(activeCall = null) }
+        if (c.phase == "active") {
+            // Immediately transition to ended summary so UI never stalls waiting for network!
+            _state.update {
+                it.copy(
+                    activeCall = c.copy(phase = "ended", reason = "completed"),
+                    lockedEscrowUsdc = 0.0,
+                )
+            }
+        } else {
+            _state.update { it.copy(activeCall = null, lockedEscrowUsdc = 0.0) }
         }
     }
 
     fun dismissEndedCall() {
         if (_state.value.activeCall?.phase == "ended") {
-            _state.update { it.copy(activeCall = null) }
+            _state.update { it.copy(activeCall = null, lockedEscrowUsdc = 0.0) }
         }
     }
 
     private fun cleanupCallMedia() {
         activeCallTimerJob?.cancel()
         activeCallTimerJob = null
-        rtcEngine.close()
-        audio.stopCallAudio()
         deliveredCallId = null
+        rtcEngine.close() // Non-blocking: executes on dedicated nomino-webrtc background thread
+        viewModelScope.launch(Dispatchers.IO) {
+            audio.stopCallAudio() // Offload AudioManager teardown off Android UI thread
+        }
     }
 
     // --- Profile & Contacts ---

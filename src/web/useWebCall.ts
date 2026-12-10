@@ -37,6 +37,8 @@ export function useWebCall(identity: string | undefined, onHistory: () => void) 
   const activeAt = useRef<number | null>(null)
   const ice = useRef<RTCIceCandidateInit[]>([])
   const config = useRef<RTCIceServer[] | null>(null)
+  const sentReadyCallId = useRef<string | null>(null)
+  const deliveredCallId = useRef<string | null>(null)
   const refresh = useRef(onHistory)
 
   useEffect(() => {
@@ -50,10 +52,14 @@ export function useWebCall(identity: string | undefined, onHistory: () => void) 
 
   const releaseMedia = useCallback(() => {
     pending.current = null
+    sentReadyCallId.current = null
     for (const track of local.current?.getTracks() ?? []) track.stop()
     local.current = null
     if (pc.current) {
       pc.current.onconnectionstatechange = null
+      pc.current.oniceconnectionstatechange = null
+      pc.current.onicecandidate = null
+      pc.current.ontrack = null
       pc.current.close()
       pc.current = null
     }
@@ -126,17 +132,46 @@ export function useWebCall(identity: string | undefined, onHistory: () => void) 
 
     function peer(id: string) {
       if (pc.current) return pc.current
-      const p = new RTCPeerConnection({ iceServers: config.current ?? [] })
+      const fallbackStun: RTCIceServer[] = [
+        { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] },
+      ]
+      const servers = config.current && config.current.length > 0 ? [...config.current, ...fallbackStun] : fallbackStun
+      const p = new RTCPeerConnection({ iceServers: servers })
       pc.current = p
       for (const track of local.current?.getTracks() ?? []) p.addTrack(track, local.current!)
       p.ontrack = (e) => setRemote(e.streams[0] ?? new MediaStream([e.track]))
       p.onicecandidate = (e) => {
-        if (e.candidate && isConnected()) send('rtc:ice', id, { candidate: e.candidate.toJSON() })
+        if (e.candidate && isConnected()) {
+          const j = e.candidate.toJSON()
+          if (j.candidate) {
+            send('rtc:ice', id, {
+              candidate: {
+                candidate: j.candidate,
+                sdpMid: j.sdpMid ?? null,
+                sdpMLineIndex: j.sdpMLineIndex ?? null,
+                usernameFragment: j.usernameFragment ?? null,
+              },
+            })
+          }
+        }
+      }
+      const markConnected = () => {
+        if (!isConnected() || current.current?.id !== id) return
+        if (sentReadyCallId.current !== id) {
+          sentReadyCallId.current = id
+          send('media:ready', id)
+        }
       }
       p.onconnectionstatechange = () => {
         if (!isConnected() || current.current?.id !== id) return
-        if (p.connectionState === 'connected') send('media:ready', id)
+        if (p.connectionState === 'connected') markConnected()
         if (p.connectionState === 'failed' && current.current.phase === 'active')
+          send('call:end', id, { reason: 'network' })
+      }
+      p.oniceconnectionstatechange = () => {
+        if (!isConnected() || current.current?.id !== id) return
+        if (p.iceConnectionState === 'connected' || p.iceConnectionState === 'completed') markConnected()
+        if (p.iceConnectionState === 'failed' && current.current.phase === 'active')
           send('call:end', id, { reason: 'network' })
       }
       return p
@@ -153,6 +188,14 @@ export function useWebCall(identity: string | undefined, onHistory: () => void) 
     async function handle(m: Packet) {
       if (disposed) return
       if (m.t === 'error') {
+        if (m.code === 'call-ended') {
+          if (current.current?.id === m.callId) {
+            const wasActive = current.current.phase === 'active'
+            clean()
+            commit(wasActive ? { ...current.current, phase: 'ended', reason: 'completed' } : null)
+          }
+          return
+        }
         if (m.callId === pending.current && !current.current) {
           clean()
         }
@@ -166,7 +209,7 @@ export function useWebCall(identity: string | undefined, onHistory: () => void) 
                 : m.code === 'self-call'
                   ? 'You cannot call your own account.'
                   : m.code === 'confirm-rate'
-                    ? 'Confirm your rate in Account before calling.'
+                    ? 'Confirm your rate in Settings before calling.'
                     : m.code === 'rate-limited'
                       ? 'Too many requests. Try again shortly.'
                       : 'The call request could not be completed.',
@@ -203,6 +246,10 @@ export function useWebCall(identity: string | undefined, onHistory: () => void) 
           muted: previous?.id === m.callId && previous.muted,
         }
         commit(next)
+        if (m.direction === 'incoming' && m.phase === 'calling' && deliveredCallId.current !== m.callId) {
+          deliveredCallId.current = m.callId
+          send('call:delivered', m.callId)
+        }
         if (m.phase === 'connecting' && previous?.phase !== 'connecting') {
           send('rtc:config', m.callId)
         }
@@ -437,12 +484,18 @@ export function useWebCall(identity: string | undefined, onHistory: () => void) 
     onEnd() {
       const c = current.current
       if (!c) return
-      if (c.phase === 'calling' || c.phase === 'ringing')
+      if (c.phase === 'calling' || c.phase === 'ringing') {
         send(c.direction === 'outgoing' ? 'call:cancel' : 'call:decline', c.id)
-      else if (c.phase === 'active') send('call:end', c.id, { reason: 'completed' })
-      else if (c.phase === 'connecting') {
+        clean()
+        commit(null)
+      } else if (c.phase === 'active') {
+        send('call:end', c.id, { reason: 'completed' })
+        clean()
+        commit({ ...c, phase: 'ended', reason: 'completed' })
+      } else if (c.phase === 'connecting') {
         send('call:end', c.id, { reason: 'network' })
         clean()
+        commit(null)
         if (mode.current === 'ws') ws.current?.close()
       }
     },

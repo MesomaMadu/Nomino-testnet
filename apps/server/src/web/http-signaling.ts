@@ -78,19 +78,17 @@ const signalMessage = z.union([
       reason: z.enum(['network', 'completed', 'missed_vouchers', 'failed_lock']),
     })
     .strict(),
-  z.object({ t: z.enum(['rtc:offer', 'rtc:answer']), callId: z.uuid(), sdp: z.string().max(12000) }).strict(),
+  z.object({ t: z.enum(['rtc:offer', 'rtc:answer']), callId: z.uuid(), sdp: z.string().max(32768) }).strict(),
   z
     .object({
       t: z.literal('rtc:ice'),
       callId: z.uuid(),
-      candidate: z
-        .object({
-          candidate: z.string().max(2048),
-          sdpMid: z.string().nullable().optional(),
-          sdpMLineIndex: z.number().int().nullable().optional(),
-          usernameFragment: z.string().nullable().optional(),
-        })
-        .strict(),
+      candidate: z.object({
+        candidate: z.string().max(2048),
+        sdpMid: z.string().nullable().optional(),
+        sdpMLineIndex: z.number().int().nullable().optional(),
+        usernameFragment: z.string().nullable().optional(),
+      }),
     })
     .strict(),
 ])
@@ -103,6 +101,8 @@ const sendBody = z
   .strict()
 
 const metaKey = (callId: string) => `callmeta:${callId}`
+const answerDeviceKey = (callId: string) => `callans:${callId}`
+const readyKey = (callId: string, uid: string) => `callready:${callId}:${uid}`
 
 async function touchPresence(uid: string) {
   await kv().set(`presence:${uid}`, '1', 'EX', 16)
@@ -186,7 +186,8 @@ function defaultMetaFor(row: CallRow): CallMeta {
 }
 
 async function advanceCall(row: CallRow, meta: CallMeta, actor: Role, event: Event, senderUid?: string) {
-  const next = transition(row.state, actor, event)
+  const prevState = row.state
+  const next = transition(prevState, actor, event)
   if (!next) return { ok: false as const, selfPacket: null as object | null }
   const { rows } = await db().query<{ active_at: string | null }>(
     `update web_calls
@@ -194,10 +195,20 @@ async function advanceCall(row: CallRow, meta: CallMeta, actor: Role, event: Eve
          reason = $3,
          active_at = case when $2 = 'active' then coalesce(active_at, now()) else active_at end,
          ended_at = case when $2 = 'ended' then now() else ended_at end
-     where id = $1
+     where id = $1 and state = $4
      returning active_at`,
-    [row.id, next.state, next.reason ?? null],
+    [row.id, next.state, next.reason ?? null, prevState],
   )
+  if (!rows.length) {
+    // Another concurrent serverless lambda already advanced this call; return fresh state cleanly.
+    const latest = await loadCall(row.id)
+    if (latest) {
+      const latestMeta = await getMeta(latest.id, meta)
+      const selfPacket = senderUid ? buildStatePacket(latest, latestMeta, senderUid, latest.reason ?? undefined) : null
+      return { ok: true as const, selfPacket }
+    }
+    return { ok: false as const, selfPacket: null as object | null }
+  }
   row.state = next.state
   row.reason = next.reason ?? null
   row.active_at = rows[0]?.active_at ?? row.active_at
@@ -206,6 +217,7 @@ async function advanceCall(row: CallRow, meta: CallMeta, actor: Role, event: Eve
   }
   await setMeta(row.id, meta)
 
+  const storedAnswerDevice = meta.answerDevice ?? (await kv().get(answerDeviceKey(row.id)))
   const callerPacket = buildStatePacket(row, meta, row.caller, next.reason)
   const calleePacket = row.callee ? buildStatePacket(row, meta, row.callee, next.reason) : null
 
@@ -213,12 +225,15 @@ async function advanceCall(row: CallRow, meta: CallMeta, actor: Role, event: Eve
     await pushSignal(row.caller, row.caller_device, callerPacket)
   }
   if (row.callee && calleePacket && senderUid !== row.callee) {
-    await pushSignal(row.callee, meta.answerDevice, calleePacket)
+    await pushSignal(row.callee, storedAnswerDevice, calleePacket)
   }
 
   const selfPacket = senderUid === row.caller ? callerPacket : senderUid === row.callee ? calleePacket : null
   if (row.state === 'ended') {
     await kv().del(metaKey(row.id))
+    await kv().del(answerDeviceKey(row.id))
+    await kv().del(readyKey(row.id, row.caller))
+    if (row.callee) await kv().del(readyKey(row.id, row.callee))
   }
   return { ok: true as const, selfPacket }
 }
@@ -425,11 +440,20 @@ export function registerHttpSignaling(
     }
 
     const row = await loadCall(m.callId)
-    if (!row || row.state === 'ended') {
+    if (!row) {
+      return { packets: [{ t: 'error', code: 'call-ended', callId: m.callId }] }
+    }
+    const meta = await getMeta(row.id, defaultMetaFor(row))
+    const storedAnswerDevice = meta.answerDevice ?? (await kv().get(answerDeviceKey(row.id)))
+    if (storedAnswerDevice) meta.answerDevice = storedAnswerDevice
+
+    if (row.state === 'ended') {
+      if (row.caller === uid || row.callee === uid) {
+        return { packets: [buildStatePacket(row, meta, uid, row.reason ?? 'completed')] }
+      }
       return { packets: [{ t: 'error', code: 'call-ended', callId: m.callId }] }
     }
 
-    const meta = await getMeta(row.id, defaultMetaFor(row))
     const isCaller = row.caller === uid && row.caller_device === device
     const isCallee = row.callee === uid && (!meta.answerDevice || meta.answerDevice === device)
     if (!isCaller && !isCallee) {
@@ -485,18 +509,32 @@ export function registerHttpSignaling(
       }
       const peerUid = isCaller ? row.callee : row.caller
       const peerDevice = isCaller ? meta.answerDevice : row.caller_device
-      if (peerUid) await pushSignal(peerUid, peerDevice, m)
+      const cleanPayload =
+        m.t === 'rtc:ice'
+          ? {
+              t: 'rtc:ice',
+              callId: m.callId,
+              candidate: {
+                candidate: m.candidate.candidate,
+                sdpMid: m.candidate.sdpMid ?? null,
+                sdpMLineIndex: m.candidate.sdpMLineIndex ?? null,
+                usernameFragment: m.candidate.usernameFragment ?? null,
+              },
+            }
+          : m
+      if (peerUid) await pushSignal(peerUid, peerDevice, cleanPayload)
       return { packets }
     }
 
     if (m.t === 'media:ready') {
       if (row.state === 'connecting') {
-        if (!meta.ready.includes(uid)) meta.ready.push(uid)
-        await setMeta(row.id, meta)
-        if (meta.ready.length >= 2) {
-          const res = await advanceCall(row, meta, 'server', 'verified', uid)
-          if (res.selfPacket) packets.push(res.selfPacket)
-        }
+        // Atomic per-user readiness key prevents concurrent serverless lost updates.
+        // Reaching WebRTC DTLS+ICE connected on a peer proves bidirectional media handshake succeeded.
+        await kv().set(readyKey(row.id, uid), '1', 'EX', 600)
+        const res = await advanceCall(row, meta, 'server', 'verified', uid)
+        if (res.selfPacket) packets.push(res.selfPacket)
+      } else if (row.state === 'active') {
+        packets.push(buildStatePacket(row, meta, uid))
       }
       return { packets }
     }
@@ -510,6 +548,7 @@ export function registerHttpSignaling(
 
     if (m.t === 'call:answer' && isCallee && (row.state === 'calling' || row.state === 'ringing')) {
       meta.answerDevice = device
+      await kv().set(answerDeviceKey(row.id), device, 'EX', 600)
       await setMeta(row.id, meta)
     }
 

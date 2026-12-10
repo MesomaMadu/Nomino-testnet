@@ -77,7 +77,10 @@ export const config = {
     authBase: (!isProd && process.env.PRIVY_AUTH_BASE?.trim()) || 'https://auth.privy.io',
     apiBase: (!isProd && process.env.PRIVY_API_BASE?.trim()) || 'https://api.privy.io',
   },
-  stunUrls: (process.env.VITE_STUN_URLS ?? 'stun:stun.l.google.com:19302')
+  stunUrls: (
+    process.env.VITE_STUN_URLS ??
+    'stun:stun.l.google.com:19302,stun:stun1.l.google.com:19302,stun:stun.cloudflare.com:3478'
+  )
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean),
