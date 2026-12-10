@@ -4,8 +4,10 @@ import { toast } from 'sonner'
 import { CALL } from '@shared/config/call'
 import { dialTarget, formatId } from '@shared/nomino-id'
 import { ProfilePhotoModal, useProfilePhoto } from '@/components/ProfilePhotoModal'
+import { SignOutConfirmModal } from '@/components/SignOutConfirmModal'
 import { buildShareLink } from '@/lib/share'
 import { BG, Icon, IconButton, OutlineButton, Pill, PrimaryButton, Screen } from '@/ui/kit'
+import { VoicePass } from '@/web/parts/VoicePass'
 import { labelTarget, minuteRate } from '@/web/workspace-format'
 import type { Account, Contact } from '@/web/workspace-types'
 
@@ -33,6 +35,8 @@ export function MobileAccountSheet({
   const [qr, setQr] = useState('')
   const [showQr, setShowQr] = useState(false)
   const [photoOpen, setPhotoOpen] = useState(false)
+  const [confirmSignOut, setConfirmSignOut] = useState(false)
+  const [copiedPass, setCopiedPass] = useState(false)
   const [bgEnabled, setBgEnabled] = useState(() => {
     try {
       return localStorage.getItem('nomino:run-in-background') === '1'
@@ -40,7 +44,7 @@ export function MobileAccountSheet({
       return false
     }
   })
-  const { photo } = useProfilePhoto(account.handle ?? account.nominoId)
+  const { photo } = useProfilePhoto(account.handle ?? account.nominoId, account.avatarUrl)
   const initials = (account.handle ?? account.nominoId).replace(/^@/, '').slice(0, 2).toUpperCase() || 'NM'
 
   async function enableRunInBackground() {
@@ -119,52 +123,65 @@ export function MobileAccountSheet({
           </button>
         </section>
 
-        <section className="rounded-card bg-white p-5">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-[16px] font-semibold">Your Nomino ID</h2>
-            {account.handle && <Pill tone="brand">@{account.handle}</Pill>}
-          </div>
-          <p className="mono mt-2.5 text-xl font-bold tracking-[0.04em]">{formatId(account.nominoId)}</p>
-          <p className="mt-1 text-[13px] text-mute">Share this ID or handle so your desktop or contacts can call you.</p>
-          <div className="mt-4 flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={() => void run(() => navigator.clipboard.writeText(formatId(account.nominoId)), 'Nomino ID copied.')}
-              className="inline-flex h-10 items-center gap-1.5 rounded-full bg-canvas px-4 text-sm font-medium"
-            >
-              <Copy size={15} /> Copy ID
-            </button>
-            <button
-              type="button"
-              onClick={() =>
-                void run(async () => {
-                  const url = await buildShareLink(account.handle ? '/@' + account.handle : '/id/' + account.nominoId)
-                  await navigator.clipboard.writeText(url)
-                }, 'Call link copied.')
-              }
-              className="inline-flex h-10 items-center gap-1.5 rounded-full bg-canvas px-4 text-sm font-medium"
-            >
-              <Share2 size={15} /> Copy link
-            </button>
-            <button
-              type="button"
-              aria-expanded={showQr}
-              onClick={() => void run(toggleQr)}
-              className="inline-flex h-10 items-center gap-1.5 rounded-full bg-canvas px-4 text-sm font-medium"
-            >
-              <QrCode size={15} /> QR
-            </button>
-          </div>
-          {showQr && qr && (
-            <img
-              src={qr}
-              width={200}
-              height={200}
-              alt="QR code for your Nomino call link"
-              className="mx-auto mt-4 rounded-2xl border border-hair"
-            />
-          )}
-        </section>
+        <div className="flex flex-col gap-3">
+          <VoicePass
+            nominoId={formatId(account.nominoId)}
+            handle={account.handle ?? ''}
+            rateLabel={
+              account.ratePerSecond
+                ? `Rate · $${((Number(account.ratePerSecond) * 60) / 1e6).toFixed(5)}/min`
+                : 'Default rate · $0.00006/min'
+            }
+            copied={copiedPass}
+            onCopy={() => {
+              void run(async () => {
+                await navigator.clipboard.writeText(account.nominoId)
+                setCopiedPass(true)
+                setTimeout(() => setCopiedPass(false), 1800)
+              }, 'Nomino ID copied.')
+            }}
+          />
+          <section className="rounded-card bg-white p-4">
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => void run(() => navigator.clipboard.writeText(account.nominoId), 'Nomino ID copied.')}
+                className="inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-full bg-canvas px-4 text-sm font-medium"
+              >
+                <Copy size={15} /> Copy ID
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  void run(async () => {
+                    const url = await buildShareLink(account.handle ? '/@' + account.handle : '/id/' + account.nominoId)
+                    await navigator.clipboard.writeText(url)
+                  }, 'Call link copied.')
+                }
+                className="inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-full bg-canvas px-4 text-sm font-medium"
+              >
+                <Share2 size={15} /> Copy link
+              </button>
+              <button
+                type="button"
+                aria-expanded={showQr}
+                onClick={() => void run(toggleQr)}
+                className="inline-flex h-10 items-center justify-center gap-1.5 rounded-full bg-canvas px-4 text-sm font-medium"
+              >
+                <QrCode size={15} /> QR
+              </button>
+            </div>
+            {showQr && qr && (
+              <img
+                src={qr}
+                width={200}
+                height={200}
+                alt="QR code for your Nomino call link"
+                className="mx-auto mt-4 rounded-2xl border border-hair"
+              />
+            )}
+          </section>
+        </div>
 
         <section className="rounded-card bg-white p-5">
           <div className="flex items-center justify-between gap-2">
@@ -283,7 +300,7 @@ export function MobileAccountSheet({
         <button
           type="button"
           disabled={busy}
-          onClick={() => void run(onSignOut)}
+          onClick={() => setConfirmSignOut(true)}
           className="h-12 rounded-full bg-white text-base font-semibold text-bad"
         >
           Sign out
@@ -292,8 +309,18 @@ export function MobileAccountSheet({
       <ProfilePhotoModal
         open={photoOpen}
         handle={account.handle ?? account.nominoId}
+        avatarUrl={account.avatarUrl}
         initials={initials}
         onClose={() => setPhotoOpen(false)}
+      />
+      <SignOutConfirmModal
+        open={confirmSignOut}
+        busy={busy}
+        onCancel={() => setConfirmSignOut(false)}
+        onConfirm={() => {
+          setConfirmSignOut(false)
+          void run(onSignOut)
+        }}
       />
     </Screen>
   )

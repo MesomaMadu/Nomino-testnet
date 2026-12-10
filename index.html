@@ -393,10 +393,11 @@
     .md-bars i { width: 9px; border-radius: 999px; background: var(--chip); display: block; }
     .md-pass {
       border-radius: 15px; padding: 12px 14px; color: var(--white);
-      background: radial-gradient(200px 140px at 88% 12%, rgba(63,214,166,0.28), transparent 60%), linear-gradient(135deg, #4b86f2 0%, #2563eb 56%, #1c46ad 100%);
+      background: linear-gradient(160deg, #11151e 0%, #171d2a 100%);
+      border: 1px solid rgba(255,255,255,0.09);
+      box-shadow: inset 0 1px 0 rgba(255,255,255,0.08);
       display: flex; flex-direction: column; justify-content: space-between;
     }
-    .md-chip-sm { width: 24px; height: 17px; border-radius: 4px; background: linear-gradient(135deg, #fdf0d5, #e6c873); }
 
     .md-row2 { display: grid; grid-template-columns: 1.28fr 0.92fr; gap: 10px; }
     .md-tx { display: flex; align-items: center; justify-content: space-between; font-size: 11px; padding: 6px 0; border-top: 1px solid var(--hair); }
@@ -699,19 +700,22 @@
     .craft-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: 44px; align-items: center; }
     .pass-stage { perspective: 1400px; padding: 34px 28px; border-radius: 28px; background: var(--white); border: 1px solid var(--hair); display: grid; place-items: center; }
     .studio-pass {
-      position: relative; width: 100%; max-width: 440px; aspect-ratio: 1.586 / 1;
-      border-radius: 24px; padding: 26px 28px; color: var(--white);
-      background: radial-gradient(360px 260px at 88% 12%, rgba(63, 214, 166, 0.28), transparent 62%), linear-gradient(135deg, #518df5 0%, #2563eb 52%, #193e9c 100%);
-      box-shadow: 0 1px 0 rgba(255, 255, 255, 0.35) inset, 0 -1px 0 rgba(10, 20, 50, 0.35) inset, 0 28px 60px -20px rgba(29, 78, 216, 0.42);
+      position: relative; width: 100%; max-width: 440px; aspect-ratio: 1.66 / 1;
+      border-radius: 20px; padding: 22px 24px; color: var(--white);
+      background: linear-gradient(160deg, #11151e 0%, #171d2a 100%);
+      border: 1px solid rgba(255, 255, 255, 0.09);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.09), 0 24px 52px -24px rgba(17, 21, 30, 0.55);
       display: flex; flex-direction: column; justify-content: space-between; overflow: hidden;
       transform-style: preserve-3d; will-change: transform; cursor: pointer;
     }
-    .studio-pass::before {
-      content: ''; position: absolute; inset: 0; pointer-events: none;
-      background: radial-gradient(340px 240px at var(--mx, 30%) var(--my, 20%), rgba(255,255,255,0.22), transparent 60%);
+    .sp-pill {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 4px 10px; border-radius: 999px;
+      background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.09);
+      font-size: 11.5px; font-weight: 500; color: rgba(255,255,255,0.68);
     }
-    .emv-chip { width: 46px; height: 34px; border-radius: 8px; background: linear-gradient(135deg, #fdf0d5 0%, #e6c873 100%); border: 1px solid rgba(29, 35, 48, 0.16); position: relative; }
-    .emv-chip::before { content: ''; position: absolute; inset: 6px; border: 1px solid rgba(29, 35, 48, 0.22); border-radius: 3px; }
+    .sp-pill i { width: 6px; height: 6px; border-radius: 999px; background: var(--mint); display: inline-block; }
+    .sp-divider { height: 1px; width: 100%; background: rgba(255,255,255,0.09); }
 
     .chart-card { border-radius: 24px; background: var(--white); border: 1px solid var(--hair); padding: 24px; }
     .range-pills { display: inline-flex; gap: 4px; background: var(--canvas); padding: 3px; border-radius: 999px; }
@@ -743,14 +747,95 @@
     .trust-stat span { display: block; margin-top: 4px; font-size: 12px; color: var(--mute); }
 
     /* =========================================================================
-       SLIDE 07: TRANSPARENT RATES + FOOTER
+       SLIDE 07: TRANSPARENT RATES + FOOTER (Slow, buttery-smooth silk motion)
        ========================================================================= */
-    .pricing-toggle { display: inline-flex; padding: 4px; border-radius: 999px; background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.12); margin-top: 20px; }
-    .pt-btn { border: 0; background: transparent; color: rgba(255,255,255,0.72); padding: 8px 18px; border-radius: 999px; font-family: inherit; font-size: 13px; font-weight: 500; cursor: pointer; }
-    .pt-btn.active { background: var(--white); color: var(--ink); font-weight: 600; }
+    .pricing-toggle {
+      position: relative;
+      display: inline-flex;
+      padding: 4px;
+      border-radius: 999px;
+      background: rgba(255,255,255,0.08);
+      border: 1px solid rgba(255,255,255,0.12);
+      margin-top: 20px;
+      isolation: isolate;
+    }
+    .pt-thumb {
+      position: absolute;
+      top: 4px;
+      left: 0;
+      height: calc(100% - 8px);
+      border-radius: 999px;
+      background: var(--white);
+      box-shadow: 0 8px 24px -6px rgba(0, 0, 0, 0.45);
+      pointer-events: none;
+      z-index: 0;
+      will-change: transform, width;
+      transition: transform 0.88s var(--ease-silk), width 0.88s var(--ease-silk);
+    }
+    .pt-btn {
+      position: relative;
+      z-index: 1;
+      border: 0;
+      background: transparent;
+      color: rgba(255,255,255,0.72);
+      padding: 8px 18px;
+      border-radius: 999px;
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: color 0.65s var(--ease-silk);
+    }
+    .pt-btn:hover { color: var(--white); }
+    .pt-btn.active { color: var(--ink); font-weight: 600; }
     .pricing-grid { margin-top: 30px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
-    .price-col { border-radius: 22px; padding: 26px; background: rgba(255,255,255,0.045); border: 1px solid rgba(255,255,255,0.10); display: flex; flex-direction: column; justify-content: space-between; min-height: 236px; }
-    .price-col.featured { background: rgba(255,255,255,0.08); border-color: rgba(63, 214, 166, 0.36); }
+    .price-col {
+      border-radius: 22px;
+      padding: 26px;
+      background: rgba(255,255,255,0.045);
+      border: 1px solid rgba(255,255,255,0.10);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      min-height: 236px;
+      transition:
+        transform 0.78s var(--ease-silk),
+        background 0.82s var(--ease-silk),
+        border-color 0.82s var(--ease-silk),
+        box-shadow 0.82s var(--ease-silk);
+    }
+    .price-col:hover {
+      transform: translate3d(0, -4px, 0);
+      border-color: rgba(255,255,255,0.18);
+    }
+    .price-col.featured {
+      background: rgba(255,255,255,0.08);
+      border-color: rgba(63, 214, 166, 0.36);
+      box-shadow: 0 20px 54px -26px rgba(63, 214, 166, 0.32);
+    }
+    .pricing-grid.is-creators .price-col.featured {
+      background: linear-gradient(155deg, rgba(59, 130, 246, 0.14) 0%, rgba(63, 214, 166, 0.10) 100%);
+      border-color: rgba(96, 165, 250, 0.45);
+      box-shadow: 0 24px 60px -24px rgba(59, 130, 246, 0.38);
+    }
+    .price-swap {
+      will-change: transform, opacity, filter;
+      transition:
+        opacity 0.62s var(--ease-silk),
+        transform 0.82s var(--ease-silk),
+        filter 0.62s var(--ease-silk);
+    }
+    .price-col:nth-child(2) .price-swap { transition-delay: 0.07s; }
+    .price-col:nth-child(3) .price-swap { transition-delay: 0.14s; }
+    .pricing-grid.is-swapping .price-swap {
+      opacity: 0;
+      transform: translate3d(0, 12px, 0) scale(0.985);
+      filter: blur(5px);
+      transition:
+        opacity 0.34s var(--ease-ui),
+        transform 0.38s var(--ease-ui),
+        filter 0.34s var(--ease-ui);
+    }
     .price-val { font-size: 30px; font-weight: 600; letter-spacing: -0.03em; margin: 12px 0 6px; }
     .price-note { font-size: 13px; line-height: 1.55; color: rgba(255,255,255,0.68); margin: 0 0 18px; }
     .deck-foot { margin-top: 36px; padding-top: 22px; border-top: 1px solid rgba(255,255,255,0.10); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; font-size: 12.5px; color: rgba(255,255,255,0.56); }
@@ -1050,19 +1135,23 @@
                       </div>
 
                       <div class="md-pass">
-                        <div style="display:flex;justify-content:space-between;align-items:center;font-size:8.5px;letter-spacing:0.08em;opacity:0.9;">
-                          <span>NOMINO VOICE PASS</span><span>)))</span>
+                        <div style="display:flex;justify-content:space-between;align-items:center;">
+                          <span style="display:inline-flex;align-items:center;gap:6px;font-size:9.5px;font-weight:500;color:rgba(255,255,255,0.7);">
+                            <svg width="13" height="13" viewBox="0 0 20 20" fill="none"><rect x="2" y="8" width="2" height="4" rx="1" fill="#fff" fill-opacity="0.62"/><rect x="5.5" y="5" width="2" height="10" rx="1" fill="#fff" fill-opacity="0.88"/><rect x="9" y="2.5" width="2" height="15" rx="1" fill="#3fd6a6"/><rect x="12.5" y="5" width="2" height="10" rx="1" fill="#fff" fill-opacity="0.88"/><rect x="16" y="8" width="2" height="4" rx="1" fill="#fff" fill-opacity="0.62"/></svg>
+                            Voice pass
+                          </span>
+                          <span style="display:inline-flex;align-items:center;gap:4px;padding:2px 7px;border-radius:999px;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.1);font-size:8px;color:rgba(255,255,255,0.7);"><i style="width:4px;height:4px;border-radius:999px;background:#3fd6a6;display:inline-block;"></i>Ready</span>
                         </div>
-                        <div style="display:flex;align-items:center;gap:10px;margin:6px 0;">
-                          <span class="md-chip-sm"></span>
-                          <span class="mono" style="font-size:12.5px;font-weight:500;letter-spacing:0.05em;">4829 · 1053 · 7642</span>
-                        </div>
-                        <div style="display:flex;justify-content:space-between;align-items:flex-end;">
+                        <div style="display:flex;align-items:center;justify-content:space-between;margin:6px 0;">
                           <div>
-                            <div style="font-size:8.5px;opacity:0.78;">$0.00006/min</div>
-                            <div style="font-size:10.5px;font-weight:600;">@zenvee</div>
+                            <div style="font-size:8px;color:rgba(255,255,255,0.46);">Nomino ID</div>
+                            <span class="mono tabular" style="font-size:13px;font-weight:500;letter-spacing:0.04em;">4829  1053  7642</span>
                           </div>
-                          <svg width="26" height="16" viewBox="0 0 42 26" fill="none"><circle cx="15" cy="13" r="11" fill="#3fd6a6" fill-opacity="0.92"/><circle cx="27" cy="13" r="11" fill="#ffffff" fill-opacity="0.72"/></svg>
+                          <svg width="24" height="18" viewBox="0 0 40 28" fill="none"><rect x="1" y="10" width="1.5" height="8" rx="0.75" fill="#fff" fill-opacity="0.16"/><rect x="7" y="6" width="1.5" height="16" rx="0.75" fill="#fff" fill-opacity="0.22"/><rect x="13" y="9" width="1.5" height="10" rx="0.75" fill="#fff" fill-opacity="0.18"/><rect x="19" y="2" width="1.5" height="24" rx="0.75" fill="#3fd6a6" fill-opacity="0.88"/><rect x="25" y="7" width="1.5" height="14" rx="0.75" fill="#fff" fill-opacity="0.22"/><rect x="31" y="11" width="1.5" height="6" rx="0.75" fill="#fff" fill-opacity="0.16"/><rect x="37" y="9" width="1.5" height="10" rx="0.75" fill="#fff" fill-opacity="0.14"/></svg>
+                        </div>
+                        <div style="border-top:1px solid rgba(255,255,255,0.09);padding-top:6px;display:flex;justify-content:space-between;align-items:flex-end;">
+                          <div style="font-size:10.5px;font-weight:600;">@zenvee</div>
+                          <div class="mono tabular" style="font-size:9px;color:rgba(255,255,255,0.72);">$0.00006/min</div>
                         </div>
                       </div>
 
@@ -1194,7 +1283,7 @@
                     <path d="M28.2 11l1.2 1.2 2.4-2.4" stroke="#08231A" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
                   </svg>
                 </span>
-                <div><strong>Choose your unique @username</strong><span>Live availability check plus your typo-checked 12-char Nomino ID</span></div>
+                <div><strong>Choose your unique @username</strong><span>Live availability check plus your typo-checked 12-digit Nomino ID</span></div>
               </button>
               <button type="button" class="step-btn sr sr-6" data-ob-phase="2">
                 <span class="step-logo coin" aria-hidden="true">
@@ -1476,25 +1565,46 @@
 
             <div class="pass-stage sr sr-4" style="margin-top:24px;">
               <div class="studio-pass" id="studio-pass">
-                <div style="display:flex;justify-content:space-between;align-items:center;position:relative;z-index:2;">
-                  <span style="font-size:11px;font-weight:600;letter-spacing:0.12em;opacity:0.9;">NOMINO VOICE PASS</span>
-                  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,0.9)" stroke-width="1.8" stroke-linecap="round">
-                    <path d="M8.5 14.5a3.5 3.5 0 0 0 0-5"/><path d="M12 17a7 7 0 0 0 0-10"/><path d="M15.5 19.5a10.5 10.5 0 0 0 0-15"/>
-                  </svg>
+                <div style="display:flex;justify-content:space-between;align-items:center;">
+                  <span style="display:inline-flex;align-items:center;gap:10px;font-size:13px;font-weight:500;color:rgba(255,255,255,0.72);">
+                    <svg width="20" height="20" viewBox="0 0 20 20" fill="none">
+                      <rect x="2" y="8" width="2" height="4" rx="1" fill="#ffffff" fill-opacity="0.62"/>
+                      <rect x="5.5" y="5" width="2" height="10" rx="1" fill="#ffffff" fill-opacity="0.88"/>
+                      <rect x="9" y="2.5" width="2" height="15" rx="1" fill="#3fd6a6"/>
+                      <rect x="12.5" y="5" width="2" height="10" rx="1" fill="#ffffff" fill-opacity="0.88"/>
+                      <rect x="16" y="8" width="2" height="4" rx="1" fill="#ffffff" fill-opacity="0.62"/>
+                    </svg>
+                    Voice pass
+                  </span>
+                  <span class="sp-pill"><i></i> Copy ID</span>
                 </div>
-                <div style="position:relative;z-index:2;">
-                  <div class="emv-chip"></div>
-                  <div class="mono" style="font-size:21px;font-weight:500;letter-spacing:0.06em;margin-top:16px;">4K7P · 9M2X · V8RQ</div>
-                </div>
-                <div style="display:flex;justify-content:space-between;align-items:flex-end;position:relative;z-index:2;">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;">
                   <div>
-                    <div style="font-size:11px;opacity:0.78;">Default rate · $0.00006/min</div>
-                    <div style="font-size:16px;font-weight:600;margin-top:2px;">@tayo</div>
+                    <div style="font-size:11.5px;color:rgba(255,255,255,0.46);">Nomino ID</div>
+                    <div class="mono tabular" style="font-size:22px;font-weight:500;letter-spacing:0.04em;margin-top:6px;">4829  1053  7642</div>
                   </div>
-                  <svg width="42" height="26" viewBox="0 0 42 26" fill="none">
-                    <circle cx="15" cy="13" r="11" fill="#3fd6a6" fill-opacity="0.92"/>
-                    <circle cx="27" cy="13" r="11" fill="#ffffff" fill-opacity="0.72"/>
+                  <svg width="40" height="28" viewBox="0 0 40 28" fill="none" style="flex-shrink:0;">
+                    <rect x="1" y="10" width="1.5" height="8" rx="0.75" fill="#ffffff" fill-opacity="0.16"/>
+                    <rect x="7" y="6" width="1.5" height="16" rx="0.75" fill="#ffffff" fill-opacity="0.22"/>
+                    <rect x="13" y="9" width="1.5" height="10" rx="0.75" fill="#ffffff" fill-opacity="0.18"/>
+                    <rect x="19" y="2" width="1.5" height="24" rx="0.75" fill="#3fd6a6" fill-opacity="0.88"/>
+                    <rect x="25" y="7" width="1.5" height="14" rx="0.75" fill="#ffffff" fill-opacity="0.22"/>
+                    <rect x="31" y="11" width="1.5" height="6" rx="0.75" fill="#ffffff" fill-opacity="0.16"/>
+                    <rect x="37" y="9" width="1.5" height="10" rx="0.75" fill="#ffffff" fill-opacity="0.14"/>
                   </svg>
+                </div>
+                <div style="display:flex;flex-direction:column;gap:12px;">
+                  <div class="sp-divider"></div>
+                  <div style="display:flex;justify-content:space-between;align-items:flex-end;">
+                    <div>
+                      <div style="font-size:14.5px;font-weight:600;color:#ffffff;">@tayo</div>
+                      <div style="font-size:11.5px;color:rgba(255,255,255,0.46);margin-top:2px;">Arc Testnet · Free for contacts</div>
+                    </div>
+                    <div style="text-align:right;">
+                      <div class="mono tabular" style="font-size:13px;font-weight:500;color:#ffffff;">$0.00006/min</div>
+                      <div style="font-size:11.5px;color:rgba(255,255,255,0.46);margin-top:2px;">Per-second rate</div>
+                    </div>
+                  </div>
                 </div>
               </div>
             </div>
@@ -1528,7 +1638,7 @@
               <path id="chart-line" d="M0,115 C90,110 140,72 220,86 C300,100 370,42 460,56 C530,66 590,26 640,22" fill="none" stroke="#2563eb" stroke-width="2.6" stroke-linecap="round"/>
             </svg>
             <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--hair);display:grid;grid-template-columns:repeat(3,1fr);gap:12px;">
-              <div><div style="font-size:11px;color:var(--mute);">Saved contacts</div><strong style="font-size:14px;color:var(--good);">Free forever</strong></div>
+              <div><div style="font-size:11px;color:var(--mute);">Saved contacts</div><strong style="font-size:14px;color:var(--good);">Free</strong></div>
               <div><div style="font-size:11px;color:var(--mute);">Default metered</div><strong class="mono" style="font-size:13.5px;">$0.00006/min</strong></div>
               <div><div style="font-size:11px;color:var(--mute);">Settlement unit</div><strong class="mono" style="font-size:13.5px;color:var(--brand);">Arc USDC</strong></div>
             </div>
@@ -1547,7 +1657,7 @@
         <span class="eyebrow sr sr-1"><i></i> 05 · Numbers &amp; safety</span>
         <h2 class="h2 split-words sr sr-2">Built for privacy you can verify</h2>
         <div class="kpi-4 sr sr-3" id="kpi-grid">
-          <div class="kpi-card"><div class="kpi-num tabular" data-count="12" data-suffix="">0</div><div class="kpi-desc">Character typo-checked Nomino ID separate from your wallet</div></div>
+          <div class="kpi-card"><div class="kpi-num tabular" data-count="12" data-suffix="">0</div><div class="kpi-desc">Digit typo-checked Nomino ID separate from your wallet</div></div>
           <div class="kpi-card"><div class="kpi-num tabular" data-count="3" data-suffix="s">0s</div><div class="kpi-desc">Quiet settlement cadence on metered Arc USDC voice calls</div></div>
           <div class="kpi-card"><div class="kpi-num tabular" data-count="113" data-suffix="+">0+</div><div class="kpi-desc">Automated call-state, checksum, and billing tests passing</div></div>
           <div class="kpi-card"><div class="kpi-num tabular" data-count="6" data-suffix="-dec">0-dec</div><div class="kpi-desc">Exact USDC micro-unit accounting with zero rounding loss</div></div>
@@ -1585,15 +1695,16 @@
         <div style="text-align:center;max-width:680px;margin:0 auto;">
           <span class="eyebrow sr sr-1"><i></i> 06 · Transparent rates</span>
           <h2 class="h2 split-words sr sr-2">Simple calling rates with zero surprises</h2>
-          <div class="pricing-toggle sr sr-3">
+          <div class="pricing-toggle sr sr-3" id="pricing-toggle">
+            <span class="pt-thumb" id="pt-thumb" aria-hidden="true"></span>
             <button type="button" class="pt-btn active" data-pmode="personal">Personal</button>
             <button type="button" class="pt-btn" data-pmode="creators">Creators &amp; Advisors</button>
           </div>
         </div>
 
-        <div class="pricing-grid sr sr-4">
+        <div class="pricing-grid sr sr-4" id="pricing-grid">
           <div class="price-col">
-            <div>
+            <div class="price-swap">
               <div style="font-size:13px;color:var(--mint);font-weight:500;">Saved Contacts</div>
               <div class="price-val" id="p1-val">Free</div>
               <p class="price-note" id="p1-note">Call anyone who saved your Nomino ID with zero wallet debit or escrow lock.</p>
@@ -1601,7 +1712,7 @@
             <a href="/app" class="btn btn-ghost-dark">Open Dashboard</a>
           </div>
           <div class="price-col featured">
-            <div>
+            <div class="price-swap">
               <div style="font-size:13px;color:var(--mint);font-weight:500;">Metered Calling</div>
               <div class="price-val tabular" id="p2-val">$0.00006<span style="font-size:14px;opacity:0.65;"> / min</span></div>
               <p class="price-note" id="p2-note">Exact per-second USDC settlement on Arc Testnet with zero rounded-up minutes.</p>
@@ -1609,7 +1720,7 @@
             <a href="/app" class="btn btn-white">Start calling on Arc</a>
           </div>
           <div class="price-col">
-            <div>
+            <div class="price-swap">
               <div style="font-size:13px;color:rgba(255,255,255,0.62);font-weight:500;">Wallet Custody</div>
               <div class="price-val">0% held</div>
               <p class="price-note">Your embedded Arc wallet stays non-custodial. Export keys or withdraw anytime.</p>
@@ -1619,7 +1730,7 @@
         </div>
 
         <footer class="deck-foot sr sr-5">
-          <div>Nomino · Live on Arc Testnet</div>
+          <div>Nomino</div>
           <div style="display:flex;gap:20px;flex-wrap:wrap;align-items:center;">
             <a href="/downloads/nomino.apk" download="nomino.apk" style="color:var(--mint);font-weight:600;">Download for Android</a>
             <a href="/app">Web Dashboard</a>
@@ -1745,7 +1856,7 @@
           </div>
           <div style="margin-top:14px;border-radius:14px;background:var(--canvas);padding:11px 14px;display:flex;justify-content:space-between;align-items:center;">
             <span style="font-size:11px;color:var(--mute);">Nomino ID</span>
-            <span class="mono" style="font-size:12.5px;font-weight:600;color:var(--ink);">4K7P · 9M2X · V8RQ</span>
+            <span class="mono tabular" style="font-size:12.5px;font-weight:600;color:var(--ink);">4829  1053  7642</span>
           </div>
           <div style="margin-top:18px;"><div class="app-btn-ink">Choose this username</div></div>
         `
@@ -2169,12 +2280,28 @@
       kpiIO.observe(kpiGrid);
     }
 
-    /* 7. Pricing Toggle (Slide 7) */
+    /* 7. Pricing Toggle (Slide 7) — slow, buttery-smooth silk pill + staggered card morph */
     const PRICING_MODES = ['personal', 'creators'];
     let pricingIdx = 0;
-    function selectPricingMode(mode) {
-      pricingIdx = mode === 'creators' ? 1 : 0;
-      document.querySelectorAll('.pt-btn').forEach((b) => b.classList.toggle('active', b.dataset.pmode === mode));
+    let pricingSwapTimer = 0;
+    let pricingCurrentMode = 'personal';
+    const pricingGridEl = document.getElementById('pricing-grid');
+    const ptThumbEl = document.getElementById('pt-thumb');
+
+    function positionPricingThumb(mode, instant = false) {
+      if (!ptThumbEl) return;
+      const activeBtn = document.querySelector(`.pt-btn[data-pmode="${mode}"]`);
+      if (!activeBtn) return;
+      if (instant) ptThumbEl.style.transition = 'none';
+      ptThumbEl.style.width = activeBtn.offsetWidth + 'px';
+      ptThumbEl.style.transform = `translate3d(${activeBtn.offsetLeft}px, 0, 0)`;
+      if (instant) {
+        void ptThumbEl.offsetWidth;
+        ptThumbEl.style.transition = '';
+      }
+    }
+
+    function applyPricingCopy(mode) {
       const c = mode === 'creators';
       document.getElementById('p1-val').textContent = c ? 'VIP List' : 'Free';
       document.getElementById('p1-note').textContent = c
@@ -2187,6 +2314,32 @@
         ? 'Earn per second directly to your own Arc wallet for consultations and office hours.'
         : 'Exact per-second USDC settlement on Arc Testnet with zero rounded-up minutes.';
     }
+
+    function selectPricingMode(mode, instant = false) {
+      pricingIdx = mode === 'creators' ? 1 : 0;
+      document.querySelectorAll('.pt-btn').forEach((b) => b.classList.toggle('active', b.dataset.pmode === mode));
+      positionPricingThumb(mode, instant);
+      pricingGridEl?.classList.toggle('is-creators', mode === 'creators');
+      if (instant || prefersReduced || mode === pricingCurrentMode) {
+        pricingCurrentMode = mode;
+        applyPricingCopy(mode);
+        pricingGridEl?.classList.remove('is-swapping');
+        return;
+      }
+      pricingCurrentMode = mode;
+      clearTimeout(pricingSwapTimer);
+      pricingGridEl?.classList.add('is-swapping');
+      pricingSwapTimer = setTimeout(() => {
+        applyPricingCopy(mode);
+        requestAnimationFrame(() => {
+          pricingGridEl?.classList.remove('is-swapping');
+        });
+      }, 340);
+    }
+
+    requestAnimationFrame(() => positionPricingThumb('personal', true));
+    window.addEventListener('resize', () => positionPricingThumb(pricingCurrentMode, true));
+
     document.querySelectorAll('.pt-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
         pauseSlideAutoplayTemporarily(6);
@@ -2247,11 +2400,12 @@
           selectTrustTab((trustIdx + 1) % TRUST_DATA.length);
         }, 3400);
       } else if (slideIdx === 6) {
-        // Slide 7: Transparent rates toggle
-        if (restartFromFirst) selectPricingMode(PRICING_MODES[0]);
+        // Slide 7: Transparent rates toggle (slow silk rhythm)
+        positionPricingThumb(pricingCurrentMode, true);
+        if (restartFromFirst) selectPricingMode(PRICING_MODES[0], true);
         activeAutoTimer = setInterval(() => {
           selectPricingMode(PRICING_MODES[(pricingIdx + 1) % PRICING_MODES.length]);
-        }, 4200);
+        }, 5200);
       }
     }
 

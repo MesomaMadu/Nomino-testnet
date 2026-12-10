@@ -16,7 +16,7 @@ function rewriteWebRoute(req: IncomingMessage, res: ServerResponse, next: () => 
   const url = new URL(req.url ?? '/', 'http://localhost')
   if (/\.apk$/i.test(url.pathname)) {
     res.setHeader('Content-Type', 'application/vnd.android.package-archive')
-    res.setHeader('Content-Disposition', 'attachment; filename="Nomino-Android-14.apk"')
+    res.setHeader('Content-Disposition', 'attachment; filename="nomino.apk"')
     next()
     return
   }
@@ -31,7 +31,7 @@ function rewriteWebRoute(req: IncomingMessage, res: ServerResponse, next: () => 
     next()
     return
   }
-  const webPage = /^\/(?:app(?:\/(?:dashboard|calls|wallet|account))?|@[a-z\d_]{3,20}|id\/[^/]+|app\.html)\/?$/i.test(url.pathname)
+  const webPage = /^\/(?:app(?:\/(?:dashboard|calls|wallets?|settings|account))?|@[a-z\d_]{3,20}|id\/[^/]+|app\.html)\/?$/i.test(url.pathname)
   if (webPage && req.headers.host === '127.0.0.1:5173') {
     res.writeHead(302, { Location: 'http://localhost:5173' + url.pathname + url.search })
     res.end()

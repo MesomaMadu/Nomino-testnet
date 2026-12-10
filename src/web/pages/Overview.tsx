@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import { motion } from 'framer-motion'
-import { ArrowRight, ArrowUpCircle, Check, ChevronRight, Gem, MoreVertical, Phone, Rocket } from 'lucide-react'
+import { ArrowRight, ArrowUpCircle, ChevronRight, Gem, MoreVertical, Phone, Rocket } from 'lucide-react'
 import { SILK } from '@/ui/motion'
 import { Count } from '@/web/parts/Count'
+import { VoicePass } from '@/web/parts/VoicePass'
 import type { ContactItem, SeriesByRange, WebCallRow, WebPage } from '@/web/types'
 
 export interface OverviewProps {
@@ -25,6 +26,7 @@ export interface OverviewProps {
   faucetUrl: string
   /** Optional account metadata for the redesigned Overview header & Nomino Voice Pass. */
   handle?: string
+  displayName?: string | null
   nominoId?: string
   rateLabel?: string
 }
@@ -85,15 +87,34 @@ export function Overview(p: OverviewProps) {
   const spentPct = totalToday > 0 ? Math.round((p.spentToday / totalToday) * 100) : 50
   const earnedPct = 100 - spentPct
 
-  const displayId = p.nominoId ? p.nominoId.replace(/-/g, ' · ') : 'NOMINO · VOICE · PASS'
   const cleanHandle = p.handle ? `@${p.handle.replace(/^@/, '')}` : ''
+  const greetingName = p.displayName?.trim() || cleanHandle
 
   function copyNominoId() {
-    if (!p.nominoId || !navigator.clipboard) return
-    void navigator.clipboard.writeText(p.nominoId).then(() => {
+    if (!p.nominoId) return
+    const markCopied = () => {
       setCopiedId(true)
       setTimeout(() => setCopiedId(false), 1800)
-    })
+    }
+    if (navigator.clipboard?.writeText) {
+      void navigator.clipboard.writeText(p.nominoId).then(markCopied).catch(() => {
+        try {
+          const ta = document.createElement('textarea')
+          ta.value = p.nominoId!
+          ta.style.position = 'fixed'
+          ta.style.opacity = '0'
+          document.body.appendChild(ta)
+          ta.select()
+          document.execCommand('copy')
+          document.body.removeChild(ta)
+          markCopied()
+        } catch {
+          // ignore
+        }
+      })
+    } else {
+      markCopied()
+    }
   }
 
   return (
@@ -107,9 +128,9 @@ export function Overview(p: OverviewProps) {
       >
         <div>
           <h1 className="text-[28px] font-semibold leading-[1.15] tracking-[-0.025em] text-ink sm:text-[32px]">
-            Overview{cleanHandle && (
+            Overview{greetingName && (
               <>
-                , <span className="text-brand">{cleanHandle}</span>
+                , <span className="text-brand">{greetingName}</span>
               </>
             )}
           </h1>
@@ -255,70 +276,14 @@ export function Overview(p: OverviewProps) {
           </div>
         </motion.section>
 
-        {/* Card 2: Luminous Centerpiece — Nomino Voice Pass */}
-        <motion.section
-          aria-label="Nomino Voice Pass"
-          initial={{ opacity: 0, y: 22, scale: 1.04 }}
-          animate={{ opacity: 1, y: 0, scale: 1 }}
-          whileHover={p.nominoId ? { y: -3, scale: 1.01 } : undefined}
-          whileTap={p.nominoId ? { scale: 0.985 } : undefined}
-          transition={{ duration: 0.82, delay: 0.2, ease: SILK }}
-          onClick={copyNominoId}
-          role={p.nominoId ? 'button' : undefined}
-          tabIndex={p.nominoId ? 0 : undefined}
-          onKeyDown={(e) => {
-            if (p.nominoId && (e.key === 'Enter' || e.key === ' ')) {
-              e.preventDefault()
-              copyNominoId()
-            }
-          }}
-          className={`relative flex min-h-[224px] flex-col justify-between overflow-hidden rounded-[20px] bg-[linear-gradient(135deg,#5c96f5_0%,#2563eb_56%,#1c46ad_100%)] p-5 text-white ${
-            p.nominoId ? 'cursor-pointer' : ''
-          }`}
-        >
-          <span
-            aria-hidden="true"
-            className="pointer-events-none absolute -right-14 -top-20 h-[250px] w-[250px] rounded-full bg-mint/15"
-          />
-          <span
-            aria-hidden="true"
-            className="pointer-events-none absolute -bottom-20 -left-14 h-[200px] w-[200px] rounded-full bg-white/10"
-          />
-
-          <div className="relative z-10 flex items-center justify-between">
-            <span className="text-[11px] font-semibold tracking-[0.08em] text-white/85">
-              {copiedId ? 'NOMINO ID COPIED' : 'NOMINO VOICE PASS'}
-            </span>
-            {copiedId ? (
-              <Check size={16} className="text-mint" />
-            ) : (
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                <path d="M9 15a4.2 4.2 0 0 0 0-6" stroke="#ffffff" strokeOpacity="0.88" strokeWidth="1.8" strokeLinecap="round" />
-                <path d="M12.5 17.5a7.8 7.8 0 0 0 0-11" stroke="#ffffff" strokeOpacity="0.88" strokeWidth="1.8" strokeLinecap="round" />
-                <path d="M16 20a11.3 11.3 0 0 0 0-16" stroke="#ffffff" strokeOpacity="0.88" strokeWidth="1.8" strokeLinecap="round" />
-              </svg>
-            )}
-          </div>
-
-          <div className="relative z-10 my-2 flex flex-col gap-3">
-            <svg width="38" height="26" viewBox="0 0 38 26" fill="none" aria-hidden="true">
-              <rect width="38" height="26" rx="5" fill="#fdf0d5" />
-              <path d="M13 0v26M25 0v26M0 9h13M25 9h13M0 17h13M25 17h13" stroke="#1d2330" strokeOpacity="0.22" strokeWidth="1" />
-            </svg>
-            <div className="mono text-[17px] font-medium tracking-[0.06em] text-white">{displayId}</div>
-          </div>
-
-          <div className="relative z-10 flex items-end justify-between gap-2">
-            <div>
-              <div className="text-[11px] text-white/75">{p.rateLabel ?? 'Default rate · $0.00006/min'}</div>
-              <div className="mt-0.5 text-[14px] font-semibold text-white">{cleanHandle || 'Your voice pass'}</div>
-            </div>
-            <svg width="42" height="26" viewBox="0 0 42 26" fill="none" aria-hidden="true">
-              <circle cx="15" cy="13" r="11" fill="#3fd6a6" fillOpacity="0.92" />
-              <circle cx="27" cy="13" r="11" fill="#ffffff" fillOpacity="0.72" />
-            </svg>
-          </div>
-        </motion.section>
+        {/* Card 2: Unslopped Design-System Nomino Voice Pass */}
+        <VoicePass
+          nominoId={p.nominoId}
+          handle={p.handle}
+          rateLabel={p.rateLabel}
+          copied={copiedId}
+          onCopy={copyNominoId}
+        />
 
         {/* Card 3: Call Mix 180-deg Segmented Gauge */}
         <motion.section
@@ -393,7 +358,7 @@ export function Overview(p: OverviewProps) {
       </div>
 
       {/* Row 3: Bottom Asymmetric Split (Recent Calls | Spent & Earned + Faucet Promo) */}
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,1.48fr)_minmax(0,1fr)]">
+      <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1.48fr)_minmax(0,1fr)]">
         {/* Left Wide Card: Recent Calls */}
         <motion.section
           aria-label="Recent calls"
@@ -505,28 +470,36 @@ export function Overview(p: OverviewProps) {
             initial={{ opacity: 0, y: 22, scale: 1.03 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             transition={{ duration: 0.84, delay: 0.4, ease: SILK }}
-            className="flex flex-1 flex-col justify-between rounded-[20px] border border-[#e4e7ee] bg-white p-5"
+            className="flex flex-col gap-5 rounded-[20px] border border-[#e4e7ee] bg-white p-5"
           >
             <div className="flex items-center justify-between">
               <h2 className="text-[14px] font-medium text-ink">Spent &amp; Earned</h2>
-              <span className="text-[12px] text-mute">Today</span>
+              <span className="rounded-full bg-canvas px-2.5 py-0.5 text-[11.5px] font-medium text-mute">Today</span>
             </div>
 
-            <div className="my-3 flex items-start justify-between gap-3">
+            <div className="flex items-start justify-between gap-3">
               <div>
-                <div className="text-[24px] font-semibold leading-tight tracking-[-0.02em] text-ink tabular-nums">
+                <div className="flex items-center gap-1.5 text-[12px] font-medium text-mute">
+                  <span className="h-2 w-2 rounded-full bg-brand" />
+                  Spent
+                </div>
+                <div className="mt-1 text-[26px] font-semibold leading-tight tracking-[-0.02em] text-ink tabular-nums">
                   {spentPct}%
                 </div>
                 <div className="mt-0.5 text-[12px] text-mute tabular-nums">
-                  Spent · {p.spentToday.toFixed(2)} USDC
+                  {p.spentToday.toFixed(2)} USDC · {p.callsToday.spent} {p.callsToday.spent === 1 ? 'call' : 'calls'}
                 </div>
               </div>
               <div className="text-right">
-                <div className="text-[24px] font-semibold leading-tight tracking-[-0.02em] text-ink tabular-nums">
+                <div className="inline-flex items-center justify-end gap-1.5 text-[12px] font-medium text-mute">
+                  Earned
+                  <span className="h-2 w-2 rounded-full bg-mint" />
+                </div>
+                <div className="mt-1 text-[26px] font-semibold leading-tight tracking-[-0.02em] text-ink tabular-nums">
                   {earnedPct}%
                 </div>
                 <div className="mt-0.5 text-[12px] text-mute tabular-nums">
-                  Earned · {p.earnedToday.toFixed(2)} USDC
+                  {p.earnedToday.toFixed(2)} USDC · {p.callsToday.earned} {p.callsToday.earned === 1 ? 'call' : 'calls'}
                 </div>
               </div>
             </div>
@@ -535,14 +508,14 @@ export function Overview(p: OverviewProps) {
               <motion.div
                 initial={{ scaleX: 0 }}
                 animate={{ scaleX: 1 }}
-                transition={{ duration: 0.9, delay: 0.48, ease: SILK }}
+                transition={{ duration: 0.95, delay: 0.45, ease: SILK }}
                 style={{ width: `${Math.max(12, Math.min(88, spentPct))}%`, originX: 0 }}
-                className="h-5 rounded-[8px] bg-focus"
+                className="h-5 rounded-[8px] bg-brand"
               />
               <motion.div
                 initial={{ scaleX: 0 }}
                 animate={{ scaleX: 1 }}
-                transition={{ duration: 0.9, delay: 0.56, ease: SILK }}
+                transition={{ duration: 0.95, delay: 0.55, ease: SILK }}
                 style={{ originX: 0 }}
                 className="h-5 flex-1 rounded-[8px] bg-mint"
               />

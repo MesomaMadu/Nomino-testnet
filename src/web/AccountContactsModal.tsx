@@ -100,8 +100,11 @@ export function AccountContactsModal({
 
   const activeLookup = trimmed.length >= 3 && lookupRec.q === trimmed ? lookupRec : null
   const foundUser = activeLookup && !activeLookup.loading && activeLookup.data?.exists ? activeLookup.data : null
+  const alreadySavedByMe = Boolean(
+    foundUser?.nominoId && contacts.some((c) => c.nominoId.toLowerCase() === foundUser.nominoId!.toLowerCase()),
+  )
   const notAvailable = activeLookup && !activeLookup.loading && activeLookup.data && !activeLookup.data.exists
-  const canAdd = !contactBusy && (!!foundUser && !foundUser.isSelf && !foundUser.isContact || (!activeLookup && !!dialTarget(trimmed)))
+  const canAdd = !contactBusy && ((!!foundUser && !foundUser.isSelf && !alreadySavedByMe) || (!activeLookup && !!dialTarget(trimmed)))
 
   const formattedId = formatId(account.nominoId)
   const handleLabel = account.handle ? `@${account.handle}` : formattedId
@@ -419,7 +422,7 @@ export function AccountContactsModal({
                             <div className="text-[11.5px] text-mute">
                               {foundUser.isSelf
                                 ? 'Your own account'
-                                : foundUser.isContact
+                                : alreadySavedByMe
                                   ? 'Already saved'
                                   : foundUser.online
                                     ? 'Active · Verified account'

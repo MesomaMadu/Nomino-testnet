@@ -195,7 +195,8 @@ class NominoApi(context: Context) {
     }
 
     suspend fun updateContact(target: String, remove: Boolean = false) {
-        val payload = JSONObject().put("target", target)
+        val clean = target.trim().replace("·", "").replace(" ", "")
+        val payload = JSONObject().put("target", clean)
         if (remove) payload.put("remove", true)
         requestJson("/web/contacts", "PUT", payload)
     }
@@ -226,7 +227,8 @@ class NominoApi(context: Context) {
      * Checks live Supabase Postgres directory for any @handle, plain username, or 12-char Nomino ID.
      */
     suspend fun lookupUser(target: String): UserLookupResult {
-        val encoded = URLEncoder.encode(target.trim(), "UTF-8")
+        val clean = target.trim().replace("·", "").replace(" ", "")
+        val encoded = URLEncoder.encode(clean, "UTF-8")
         val obj = JSONObject(requestJson("/web/lookup/$encoded"))
         if (!obj.optBoolean("exists", false)) {
             return UserLookupResult(exists = false)

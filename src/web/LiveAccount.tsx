@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { toast } from 'sonner'
 import { LogOut } from 'lucide-react'
 import { CALL } from '@shared/config/call'
+import { SignOutConfirmModal } from '@/components/SignOutConfirmModal'
 import { NotificationsPanel } from './AccountPanels'
 import { perform } from './LiveCalls'
 import { Card, Check1, Ring } from './pages/Account'
@@ -13,6 +14,7 @@ export function LiveAccount({ account, ...actions }: WorkspaceProps & { account:
   const initial = account.ratePerSecond ?? String(CALL.DEFAULT_RATE_PER_SECOND)
   const [rate, setRate] = useState(initial)
   const [busy, setBusy] = useState(false)
+  const [confirmSignOut, setConfirmSignOut] = useState(false)
   const validRate = /^\d{1,12}$/.test(rate) && BigInt(rate) >= CALL.MIN_RATE_PER_SECOND && BigInt(rate) <= CALL.MAX_RATE_PER_SECOND
   const saved = account.rateConfirmed && rate === initial
   const steps = [!!account.handle, !!account.address, !!account.rateConfirmed]
@@ -40,11 +42,20 @@ export function LiveAccount({ account, ...actions }: WorkspaceProps & { account:
       <button
         type="button"
         disabled={busy}
-        onClick={() => void perform(actions.onSignOut)}
+        onClick={() => setConfirmSignOut(true)}
         className="inline-flex h-11 items-center gap-2 rounded-full border border-bad/25 bg-badSoft px-6 text-[14px] font-semibold text-bad transition-colors hover:bg-bad hover:text-white disabled:opacity-45"
       >
         <LogOut size={16} strokeWidth={1.8} /> Sign out
       </button>
     </Card>
+    <SignOutConfirmModal
+      open={confirmSignOut}
+      busy={busy}
+      onCancel={() => setConfirmSignOut(false)}
+      onConfirm={() => {
+        setConfirmSignOut(false)
+        void perform(actions.onSignOut)
+      }}
+    />
   </div>
 }

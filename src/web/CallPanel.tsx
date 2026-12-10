@@ -187,6 +187,25 @@ export function CallPanel({ call, actions, run }: { call: WebCall; actions: Work
             </a>
           )}
 
+          {/* Call again primary CTA */}
+          {actions.onCall && call.peer && (
+            <motion.button
+              type="button"
+              whileHover={{ scale: 1.01 }}
+              whileTap={{ scale: 0.97 }}
+              onClick={() => {
+                void run(async () => {
+                  actions.onDismiss?.()
+                  await actions.onCall?.(call.peer)
+                })
+              }}
+              className="flex h-11 w-full items-center justify-center gap-2 rounded-full bg-ink text-[13.5px] font-semibold text-white shadow-sm transition-colors hover:bg-[#2b3446]"
+            >
+              <Phone size={15} strokeWidth={2.1} />
+              Call again
+            </motion.button>
+          )}
+
           {/* Safety actions bar */}
           {(actions.onReport || actions.onBlock) && (
             <div

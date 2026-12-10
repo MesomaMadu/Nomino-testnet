@@ -1,7 +1,8 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { Bell, Camera, Clock, Home, LogOut, Phone, Search, Settings, UserRound, Wallet } from 'lucide-react'
 import { ProfilePhotoModal, useProfilePhoto } from '@/components/ProfilePhotoModal'
+import { SignOutConfirmModal } from '@/components/SignOutConfirmModal'
 import { LogoMark } from '@/ui/kit'
 import { EASE, SILK } from '@/ui/motion'
 import { Backdrop } from '@/web/parts/Backdrop'
@@ -10,13 +11,19 @@ import type { AlertItem, WebPage } from '@/web/types'
 /** Unslopped Fenco-inspired desktop shell with landing-grade zoom-out motion, alive icons, and profile photo updater. */
 
 const NAV: { id: WebPage; label: string; Icon: typeof Home }[] = [
-  { id: 'overview', label: 'Overview', Icon: Home },
+  { id: 'overview', label: 'Dashboard', Icon: Home },
   { id: 'calls', label: 'Calls', Icon: Clock },
-  { id: 'wallet', label: 'Wallet', Icon: Wallet },
+  { id: 'wallet', label: 'Wallets', Icon: Wallet },
   { id: 'account', label: 'Settings', Icon: Settings },
 ]
 
-const TITLE: Record<WebPage, string> = { overview: 'Overview', calls: 'Calls', wallet: 'Wallet', account: 'Settings' }
+const TITLE: Record<WebPage, string> = { overview: 'Dashboard', calls: 'Calls', wallet: 'Wallets', account: 'Settings' }
+const SUBTITLE: Record<WebPage, string> = {
+  overview: 'Manage your voice calls and Arc USDC balance',
+  calls: 'Review call history, settle durations, and redial contacts',
+  wallet: 'Manage your Arc Testnet USDC balance, escrow, and wallet keys',
+  account: 'Configure your incoming call rate, notifications, and session',
+}
 
 function initialsFor(handle: string): string {
   const clean = handle.replace(/^@/, '').trim()
@@ -179,6 +186,7 @@ function AlertsMenu({ alerts, onPage }: { alerts: AlertItem[]; onPage: (p: WebPa
 
 function ProfileMenu({
   handle,
+  displayName,
   avatarUrl,
   onPage,
   onSignOut,
@@ -186,6 +194,7 @@ function ProfileMenu({
   onOpenAccountContacts,
 }: {
   handle: string
+  displayName?: string | null
   avatarUrl?: string | null
   onPage: (p: WebPage) => void
   onSignOut: () => void
@@ -194,7 +203,8 @@ function ProfileMenu({
 }) {
   const [open, setOpen] = useState(false)
   const { photo } = useProfilePhoto(handle, avatarUrl)
-  const initials = initialsFor(handle)
+  const displayLabel = displayName?.trim() || (handle ? `@${handle}` : '')
+  const initials = initialsFor(displayName?.trim() || handle)
 
   return (
     <div className="relative flex items-center gap-1.5">
@@ -237,8 +247,13 @@ function ProfileMenu({
               transition={{ duration: 0.28, ease: SILK }}
               className="absolute right-0 top-[calc(100%+8px)] z-30 w-56 origin-top-right rounded-2xl border border-[#e4e7ee] bg-white p-1.5 shadow-[0_16px_38px_-10px_rgba(29,35,48,0.16)]"
             >
-              {handle && (
-                <div className="border-b border-hair px-3 py-2 text-[12px] font-medium text-mute">@{handle}</div>
+              {(displayLabel || handle) && (
+                <div className="border-b border-hair px-3 py-2">
+                  <div className="truncate text-[13px] font-semibold text-ink">{displayLabel || `@${handle}`}</div>
+                  {displayName?.trim() && handle && (
+                    <div className="truncate text-[11.5px] font-medium text-mute">@{handle}</div>
+                  )}
+                </div>
               )}
               <button
                 type="button"
@@ -265,16 +280,6 @@ function ProfileMenu({
                 type="button"
                 onClick={() => {
                   setOpen(false)
-                  onPage('account')
-                }}
-                className="flex h-10 w-full items-center gap-2.5 rounded-xl px-3 text-left text-[13px] font-medium text-ink transition-colors hover:bg-canvas"
-              >
-                <Settings size={16} strokeWidth={1.6} /> Settings
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setOpen(false)
                   onSignOut()
                 }}
                 className="flex h-10 w-full items-center gap-2.5 rounded-xl px-3 text-left text-[13px] font-medium text-bad transition-colors hover:bg-badSoft"
@@ -293,6 +298,7 @@ export interface FrameProps {
   page: WebPage
   onPage: (p: WebPage) => void
   handle: string
+  displayName?: string | null
   avatarUrl?: string | null
   alerts: AlertItem[]
   onNewCall: () => void
@@ -309,6 +315,7 @@ export function Frame({
   page,
   onPage,
   handle,
+  displayName,
   avatarUrl,
   alerts,
   onNewCall,
@@ -322,8 +329,13 @@ export function Frame({
 }: FrameProps) {
   const [q, setQ] = useState('')
   const [internalPhotoOpen, setInternalPhotoOpen] = useState(false)
+  const [confirmSignOut, setConfirmSignOut] = useState(false)
   const photoModalOpen = controlledPhotoOpen ?? internalPhotoOpen
   const setPhotoModalOpen = onPhotoModalChange ?? setInternalPhotoOpen
+
+  useEffect(() => {
+    document.title = `Nomino · ${TITLE[page]}`
+  }, [page])
 
   return (
     <>
@@ -360,7 +372,7 @@ export function Frame({
                   e.preventDefault()
                   onSearch(q.trim())
                 }}
-                className="hidden h-11 w-[210px] items-center gap-2.5 rounded-full border border-[#e4e7ee] bg-white px-4 transition-colors focus-within:border-focus sm:flex"
+                className="hidden h-11 w-[210px] items-center gap-2.5 rounded-full border border-[#e4e7ee] bg-white px-4 transition-colors focus-within:border-brand sm:flex"
               >
                 <Search size={16} strokeWidth={1.6} className="shrink-0 text-mute" />
                 <input
@@ -386,9 +398,10 @@ export function Frame({
 
               <ProfileMenu
                 handle={handle}
+                displayName={displayName}
                 avatarUrl={avatarUrl}
                 onPage={onPage}
-                onSignOut={onSignOut}
+                onSignOut={() => setConfirmSignOut(true)}
                 onOpenPhoto={() => setPhotoModalOpen(true)}
                 onOpenAccountContacts={onOpenAccountContacts}
               />
@@ -400,22 +413,22 @@ export function Frame({
             <FloatingPillRail page={page} onPage={onPage} />
 
             <main className="min-w-0 flex-1">
-              <AnimatePresence mode="wait" initial={false}>
-                <motion.div
-                  key={page}
-                  initial={{ opacity: 0, y: 18, scale: 1.022 }}
-                  animate={{ opacity: 1, y: 0, scale: 1 }}
-                  exit={{ opacity: 0, y: -12, scale: 0.985 }}
-                  transition={{ duration: 0.56, ease: SILK }}
-                >
-                  {page !== 'overview' && (
-                    <div className="mb-5">
-                      <h1 className="text-[28px] font-semibold tracking-[-0.025em] text-ink">{TITLE[page]}</h1>
-                    </div>
-                  )}
-                  {children}
-                </motion.div>
-              </AnimatePresence>
+              <motion.div
+                key={page}
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.26, ease: SILK }}
+              >
+                {page !== 'overview' && (
+                  <div className="mb-5">
+                    <h1 className="text-[28px] font-semibold leading-[1.15] tracking-[-0.025em] text-ink sm:text-[32px]">
+                      {TITLE[page]}
+                    </h1>
+                    <p className="mt-1 text-[13px] text-mute">{SUBTITLE[page]}</p>
+                  </div>
+                )}
+                {children}
+              </motion.div>
             </main>
           </div>
         </motion.div>
@@ -424,8 +437,18 @@ export function Frame({
       <ProfilePhotoModal
         open={photoModalOpen}
         handle={handle}
-        initials={initialsFor(handle)}
+        avatarUrl={avatarUrl}
+        initials={initialsFor(displayName?.trim() || handle)}
         onClose={() => setPhotoModalOpen(false)}
+      />
+
+      <SignOutConfirmModal
+        open={confirmSignOut}
+        onCancel={() => setConfirmSignOut(false)}
+        onConfirm={() => {
+          setConfirmSignOut(false)
+          onSignOut()
+        }}
       />
     </>
   )

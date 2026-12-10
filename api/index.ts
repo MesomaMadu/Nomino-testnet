@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { FastifyInstance } from 'fastify'
 import { migrate } from '../apps/server/src/db/index.ts'
 import { buildApp } from '../apps/server/src/http/routes.ts'
+import { migrateAllLegacyIdentities } from '../apps/server/src/web/identity.ts'
 import { registerWeb } from '../apps/server/src/web/routes.ts'
 
 let appPromise: Promise<FastifyInstance> | null = null
@@ -10,6 +11,7 @@ async function getApp(): Promise<FastifyInstance> {
   if (!appPromise) {
     appPromise = (async () => {
       await migrate()
+      await migrateAllLegacyIdentities()
       const app = await buildApp()
       await registerWeb(app)
       await app.ready()

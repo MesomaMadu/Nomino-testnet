@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import io.nomino.app.audio.IncomingCallNotifier
 import io.nomino.app.audio.NativeAudioController
 import io.nomino.app.audio.WebRtcCallEngine
 import io.nomino.app.data.ActiveCallState
@@ -73,6 +74,7 @@ class NominoViewModel(application: Application) : AndroidViewModel(application) 
     private val appContext = application.applicationContext
     private val api = NominoApi(appContext)
     private val audio = NativeAudioController(appContext)
+    private val notifier = IncomingCallNotifier(appContext)
     private val prefs = appContext.getSharedPreferences("nomino_app_state", Context.MODE_PRIVATE)
     private val deviceId: String = prefs.getString("device_id", null) ?: UUID.randomUUID().toString().also {
         prefs.edit().putString("device_id", it).apply()
@@ -383,6 +385,12 @@ class NominoViewModel(application: Application) : AndroidViewModel(application) 
 
     fun selectTab(tab: NominoTab) {
         _state.update { it.copy(tab = tab) }
+        if (tab == NominoTab.ACCOUNT && _state.value.account != null) {
+            viewModelScope.launch {
+                val fresh = runCatching { api.getContacts() }.getOrNull()
+                if (fresh != null) _state.update { it.copy(contacts = fresh) }
+            }
+        }
     }
 
     fun refreshWorkspace() {
@@ -679,10 +687,15 @@ class NominoViewModel(application: Application) : AndroidViewModel(application) 
                     )
                 }
 
-                // Acknowledge incoming call delivery so caller switches from Calling -> Ringing
-                if (direction == "incoming" && phase == "calling" && deliveredCallId != callId) {
-                    deliveredCallId = callId
-                    sendSignal("call:delivered", callId)
+                // Acknowledge incoming call delivery & ring with high-priority alert + user's device ringtone
+                if (direction == "incoming" && (phase == "calling" || phase == "ringing")) {
+                    if (phase == "calling" && deliveredCallId != callId) {
+                        deliveredCallId = callId
+                        sendSignal("call:delivered", callId)
+                    }
+                    notifier.startRinging(callId, nextCall.peerLabel, nextCall.peerIdFormatted)
+                } else {
+                    notifier.stopRinging()
                 }
 
                 // When call transitions to connecting, request TURN/STUN config and start audio routing off main thread
@@ -776,6 +789,11 @@ class NominoViewModel(application: Application) : AndroidViewModel(application) 
             showToast("Finish your current call first.")
             return
         }
+        val balance = _state.value.balanceUsdc
+        if (!isFreeContact && balance != null && balance <= 0.0) {
+            showToast("Fund Arc Testnet USDC at faucet.circle.com to call unsaved users.")
+            return
+        }
         val callId = UUID.randomUUID().toString()
         _state.update {
             it.copy(
@@ -799,12 +817,14 @@ class NominoViewModel(application: Application) : AndroidViewModel(application) 
     fun acceptIncomingCall() {
         val c = _state.value.activeCall ?: return
         if (!c.isIncomingRinging) return
+        notifier.stopRinging()
         viewModelScope.launch(Dispatchers.IO) { audio.startCallAudio(c.speaker) }
         sendSignal("call:answer", c.callId)
     }
 
     fun declineIncomingCall() {
         val c = _state.value.activeCall ?: return
+        notifier.stopRinging()
         sendSignal("call:decline", c.callId)
         cleanupCallMedia()
         _state.update { it.copy(activeCall = null, lockedEscrowUsdc = 0.0) }
@@ -863,6 +883,7 @@ class NominoViewModel(application: Application) : AndroidViewModel(application) 
         activeCallTimerJob?.cancel()
         activeCallTimerJob = null
         deliveredCallId = null
+        notifier.stopRinging()
         rtcEngine.close() // Non-blocking: executes on dedicated nomino-webrtc background thread
         viewModelScope.launch(Dispatchers.IO) {
             audio.stopCallAudio() // Offload AudioManager teardown off Android UI thread

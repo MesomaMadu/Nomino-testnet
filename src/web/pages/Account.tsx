@@ -21,12 +21,12 @@ const rise = (i: number) => ({ initial: { opacity: 0, y: 20 }, animate: { opacit
 
 export function Card({ title, subtitle, children, icon }: { title: string; subtitle?: string; children: ReactNode; icon?: ReactNode }) {
   return (
-    <section className="rounded-[24px] bg-canvas p-6 shadow-[inset_0_1px_0_rgba(255,255,255,0.8)]">
+    <section className="rounded-[20px] border border-[#e4e7ee] bg-white p-6">
       <div className="flex items-center gap-2.5">
         {icon}
-        <h2 className="text-[19px] font-bold tracking-[-0.02em]">{title}</h2>
+        <h2 className="text-[18px] font-semibold tracking-[-0.02em] text-ink">{title}</h2>
       </div>
-      {subtitle && <p className="mt-1 text-[14px] leading-snug text-mute">{subtitle}</p>}
+      {subtitle && <p className="mt-1 text-[13.5px] leading-snug text-mute">{subtitle}</p>}
       <div className="mt-5">{children}</div>
     </section>
   )

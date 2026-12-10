@@ -88,6 +88,8 @@ export function LiveCallDialog({ initial, onClose, actions }: { initial: string;
         : ''
 
   const isFreeContact = Boolean(lookup?.isContact || matchedContact)
+  const balanceUsdc = actions.balance != null ? Number(actions.balance) / 1e6 : null
+  const needsUsdcFunding = Boolean(target && !notAvailable && !isSelf && !isFreeContact && balanceUsdc !== null && balanceUsdc <= 0)
   const ratePerSec = isFreeContact
     ? '0.0000'
     : lookup?.ratePerSecond
@@ -100,8 +102,20 @@ export function LiveCallDialog({ initial, onClose, actions }: { initial: string;
       : '0.00006'
   const canDial = Boolean(target && !busy && !notAvailable && !isSelf && lookupState !== 'loading')
 
+  function openFaucetToFund() {
+    if (actions.account?.address && navigator.clipboard) {
+      void navigator.clipboard.writeText(actions.account.address).catch(() => {})
+      toast.success('Wallet address copied — paste it at Circle Faucet (Arc Testnet).')
+    }
+    window.open('https://faucet.circle.com', '_blank', 'noopener,noreferrer')
+  }
+
   async function submit() {
     if (!target || !canDial) return
+    if (needsUsdcFunding) {
+      openFaucetToFund()
+      return
+    }
     setBusy(true)
     try {
       await actions.onCall?.(lookup?.nominoId ?? target)
@@ -227,11 +241,9 @@ export function LiveCallDialog({ initial, onClose, actions }: { initial: string;
                     <div className="flex min-w-0 items-center gap-3">
                       <div className="relative">
                         <Avatar name={displayPeer} src={peerAvatarUrl} size={42} />
-                        <span
-                          className={`absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-canvas ${
-                            lookup?.online ? 'bg-mint' : 'bg-[#cbd5e1]'
-                          }`}
-                        />
+                        {lookup?.online && (
+                          <span className="absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-canvas bg-[#10b981]" />
+                        )}
                       </div>
                       <div className="min-w-0">
                         <div className="truncate text-[15px] font-semibold text-ink">{displayPeer}</div>
@@ -305,15 +317,19 @@ export function LiveCallDialog({ initial, onClose, actions }: { initial: string;
           </div>
 
           <div className="mt-4 rounded-2xl bg-canvas px-4 py-3 text-[12px] leading-relaxed text-mute">
-            {isFreeContact
-              ? 'Saved contacts connect free with no wallet approval needed.'
-              : escrowConfigured
-                ? 'Your wallet will approve and reserve your chosen USDC budget before the call rings. Any unused amount returns automatically.'
-                : 'Saved contact calls are live and free right now. Paid per-second calls will turn on once escrow is enabled.'}
+            {isFreeContact ? (
+              'Saved contacts connect free with no wallet approval needed.'
+            ) : needsUsdcFunding ? (
+              <span className="font-medium text-[#b45309]">
+                Fund Arc Testnet USDC in your wallet to call users outside your saved contacts. Tap below to copy your address and open Circle Faucet.
+              </span>
+            ) : (
+              'Calling unsaved users uses direct peer-to-peer audio settled in Arc Testnet USDC per second. Any unused budget returns automatically.'
+            )}
             <div className="mt-1 text-[11px] font-medium text-body">
               {escrowConfigured
-                ? 'Arc Testnet · Escrow protected'
-                : 'Arc Testnet · Free contact calls live'}
+                ? 'Arc Testnet · Direct P2P & Escrow protected'
+                : 'Arc Testnet · Direct P2P voice calling'}
             </div>
           </div>
 
@@ -328,20 +344,24 @@ export function LiveCallDialog({ initial, onClose, actions }: { initial: string;
             disabled={!canDial}
             whileHover={canDial ? { scale: 1.01 } : undefined}
             whileTap={canDial ? { scale: 0.98 } : undefined}
-            className="mt-5 flex h-14 w-full items-center justify-center gap-2.5 rounded-full bg-ink text-[15px] font-semibold text-white transition-colors hover:bg-inkHover disabled:cursor-not-allowed disabled:opacity-45"
+            className={`mt-5 flex h-14 w-full items-center justify-center gap-2.5 rounded-full text-[15px] font-semibold text-white transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${
+              needsUsdcFunding ? 'bg-brand hover:bg-[#1d4ed8]' : 'bg-ink hover:bg-inkHover'
+            }`}
           >
             <Phone size={18} />
             {busy
               ? 'Calling…'
               : notAvailable
                 ? 'User not available'
-                : isFreeContact || !escrowConfigured
-                  ? displayPeer
-                    ? `Call ${displayPeer}`
-                    : 'Enter a handle or ID to call'
-                  : budget
-                    ? `Lock ${budget} USDC & call`
-                    : 'Start call'}
+                : needsUsdcFunding
+                  ? 'Fund USDC to call (Circle Faucet)'
+                  : isFreeContact
+                    ? displayPeer
+                      ? `Call ${displayPeer}`
+                      : 'Enter a handle or ID to call'
+                    : displayPeer
+                      ? `Call ${displayPeer} (${budget || '10'} USDC)`
+                      : 'Start call'}
           </motion.button>
         </form>
 
@@ -394,7 +414,7 @@ export function LiveCallDialog({ initial, onClose, actions }: { initial: string;
             <div className="mt-1 text-[38px] font-bold leading-none tracking-[-0.03em] tabular-nums text-ink">{ratePerSec}</div>
             <div className="mt-1 text-[13px] font-medium text-body">USDC per second</div>
             <span className="mt-3 inline-block rounded-full bg-white px-3.5 py-1 text-[13px] font-medium text-ink shadow-xs">
-              {isFreeContact ? 'Saved contact · Free forever' : `${budget || '10'} USDC · Arc Testnet`}
+              {isFreeContact ? 'Saved contact · Free' : `${budget || '10'} USDC · Arc Testnet`}
             </span>
           </motion.div>
 

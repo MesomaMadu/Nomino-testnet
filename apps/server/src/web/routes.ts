@@ -115,6 +115,9 @@ export async function registerWeb(app: FastifyInstance) {
     const raw = decodeURIComponent((req.params as { target: string }).target ?? '').trim()
     const peer = await resolveTarget(raw)
     if (!peer) return { exists: false }
+    if (!peer.nomino_id || !/^\d{12}$/.test(peer.nomino_id)) {
+      peer.nomino_id = await ensureIdentity(peer.id)
+    }
     const uid = req.session!.userId
     if (peer.id === uid) {
       return {
@@ -139,7 +142,8 @@ export async function registerWeb(app: FastifyInstance) {
       "select 1 as ok from web_relations where owner=$1 and peer=$2 and kind='contact' limit 1",
       [uid, peer.id],
     )
-    const isContact = rels.rows.some((r) => r.kind === 'contact') || myContacts.rows.length > 0
+    const isMyContact = myContacts.rows.length > 0
+    const isContact = rels.rows.some((r) => r.kind === 'contact') || isMyContact
     const online = (await kv().exists(`presence:${peer.id}`)) > 0
     return {
       exists: true,
@@ -151,11 +155,12 @@ export async function registerWeb(app: FastifyInstance) {
       ratePerSecond: isContact ? '0' : publicRate(peer),
       isDefault: !isContact && peer.rate_per_second === null,
       isContact,
+      isMyContact,
       online,
     }
   })
 
-  app.put('/web/avatar', { preHandler: signed }, async (req, reply) => {
+  app.put('/web/avatar', { bodyLimit: 512 * 1024, preHandler: signed }, async (req, reply) => {
     const body = z
       .object({
         avatarUrl: z
@@ -258,7 +263,7 @@ export async function registerWeb(app: FastifyInstance) {
       peerId: string | null
     }>(
       `select distinct on (1)
-        case when l.target like '@%' then coalesce(u.nomino_id,l.target) else l.target end as "nominoId",
+        coalesce(u.nomino_id, l.target) as "nominoId",
         u.handle,
         u.display_name as "displayName",
         u.avatar_url as "avatarUrl",
@@ -291,7 +296,11 @@ export async function registerWeb(app: FastifyInstance) {
     if (!result.data.remove) {
       if (!peer) return reply.code(404).send({ error: 'user-not-found' })
       if (peer.id === owner) return reply.code(400).send({ error: 'self-contact' })
+      if (!peer.nomino_id || !/^\d{12}$/.test(peer.nomino_id)) {
+        peer.nomino_id = await ensureIdentity(peer.id)
+      }
     }
+    const storedTarget = !result.data.remove && peer?.nomino_id ? peer.nomino_id : target
     const client = await db().connect()
     try {
       await client.query('begin')
@@ -309,7 +318,7 @@ export async function registerWeb(app: FastifyInstance) {
       } else {
         const saved = await client.query(
           'insert into web_contact_labels(owner,target,peer) values($1,$2,$3) on conflict do nothing returning peer',
-          [owner, target, peer?.id ?? null],
+          [owner, storedTarget, peer?.id ?? null],
         )
         if (saved.rows[0]?.peer && peer.id !== owner)
           await client.query("insert into web_relations values($1,$2,'contact') on conflict do nothing", [

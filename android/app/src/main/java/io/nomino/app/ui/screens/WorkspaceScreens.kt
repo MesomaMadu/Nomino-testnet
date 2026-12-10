@@ -1,7 +1,7 @@
 package io.nomino.app.ui.screens
 
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.LinearEasing
@@ -13,9 +13,6 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -168,6 +165,10 @@ fun NativeWorkspaceScreen(
     onAddContact: (String) -> Unit,
     onRemoveContact: (String) -> Unit,
     onOpenFaucet: () -> Unit,
+    backgroundAllowed: Boolean,
+    notificationsAllowed: Boolean,
+    onRequestBackgroundPermission: () -> Unit,
+    onRequestNotificationPermission: () -> Unit,
     onReplayOnboarding: () -> Unit,
     onSignOut: () -> Unit,
     onClearToast: () -> Unit,
@@ -188,24 +189,19 @@ fun NativeWorkspaceScreen(
             .fillMaxSize()
             .background(NominoCanvas),
     ) {
-        // Slow buttery-smooth SILK tab transitions
-        AnimatedContent(
+        // Rock-solid, glitch-free Crossfade tab transitions (zero slide lag or layout jump)
+        Crossfade(
             targetState = state.tab,
-            transitionSpec = {
-                val forward = targetState.ordinal >= initialState.ordinal
-                (fadeIn(tween(860, easing = SilkEasing)) +
-                    slideInHorizontally(tween(940, easing = SilkEasing)) { if (forward) it / 10 else -it / 10 })
-                    .togetherWith(
-                        fadeOut(tween(520, easing = SilkEasing)) +
-                            slideOutHorizontally(tween(600, easing = SilkEasing)) { if (forward) -it / 12 else it / 12 },
-                    )
-            },
+            animationSpec = tween(durationMillis = 240, easing = SilkEasing),
             label = "workspace_tabs",
         ) { currentTab ->
             when (currentTab) {
                 NominoTab.HOME -> OverviewTab(
                     state = state,
                     account = account,
+                    backgroundAllowed = backgroundAllowed,
+                    notificationsAllowed = notificationsAllowed,
+                    onRequestBackgroundPermission = onRequestBackgroundPermission,
                     onRefreshBalance = onRefreshBalance,
                     onOpenAccountSheet = { accountSheetOpen = true },
                     onOpenDial = { prefill ->
@@ -370,6 +366,10 @@ fun NativeWorkspaceScreen(
             ) {
                 AccountSettingsSheetContent(
                     account = account,
+                    backgroundAllowed = backgroundAllowed,
+                    notificationsAllowed = notificationsAllowed,
+                    onRequestBackgroundPermission = onRequestBackgroundPermission,
+                    onRequestNotificationPermission = onRequestNotificationPermission,
                     onPickProfilePhoto = onPickProfilePhoto,
                     onSaveProfile = onSaveProfile,
                     onReplayOnboarding = {
@@ -398,6 +398,7 @@ fun NativeWorkspaceScreen(
                     query = state.contactLookupQuery,
                     loading = state.contactLookupLoading,
                     lookup = state.contactLookupResult,
+                    savedContacts = state.contacts,
                     onQueryChange = onContactLookupChange,
                     onAddContact = { target ->
                         onAddContact(target)
@@ -419,9 +420,11 @@ fun NativeWorkspaceScreen(
             ) {
                 DialSheetContent(
                     state = state,
+                    account = account,
                     contacts = state.contacts,
                     onQueryChange = onDialQueryChange,
                     onLockEscrow = onLockEscrow,
+                    onOpenFaucet = onOpenFaucet,
                     onClose = { dialSheetOpen = false },
                     onStartCall = { target, peerName, peerAvatar, budget, isFree, rate ->
                         dialSheetOpen = false
@@ -440,6 +443,16 @@ fun NativeWorkspaceScreen(
                 onToggleMute = onToggleMute,
                 onToggleSpeaker = onToggleSpeaker,
                 onEnd = onEndCall,
+                onCallAgain = {
+                    val peer = liveCall.peer
+                    val name = liveCall.peerDisplayName
+                    val avatar = liveCall.peerAvatarUrl
+                    val budget = liveCall.budgetUsdc
+                    val isFree = liveCall.isFreeContact
+                    val rate = liveCall.ratePerSecond
+                    onDismissEndedCall()
+                    onStartCall(peer, name, avatar, budget, isFree, rate)
+                },
                 onDismissEnded = onDismissEndedCall,
             )
         }
@@ -512,6 +525,9 @@ private fun SpinningRefreshIcon(
 private fun OverviewTab(
     state: NominoUiState,
     account: NominoAccount,
+    backgroundAllowed: Boolean,
+    notificationsAllowed: Boolean,
+    onRequestBackgroundPermission: () -> Unit,
     onRefreshBalance: () -> Unit,
     onOpenAccountSheet: () -> Unit,
     onOpenDial: (String) -> Unit,
@@ -521,6 +537,7 @@ private fun OverviewTab(
     val totalCalls = state.recents.size
     val freeCalls = state.recents.count { it.amountUsdc <= 0.0 }
     val freePct = if (totalCalls > 0) ((freeCalls * 100) / totalCalls) else 100
+    var bgBannerDismissed by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -579,6 +596,52 @@ private fun OverviewTab(
                         online = true,
                         onlineBorderColor = NominoCanvas,
                     )
+                }
+            }
+        }
+
+        // Optional Background Calls & High-Priority Ringtone Banner (shown to all users until enabled or dismissed)
+        if ((!backgroundAllowed || !notificationsAllowed) && !bgBannerDismissed) {
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = NominoSurface,
+                border = BorderStroke(1.dp, NominoBrand.copy(alpha = 0.25f)),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier.padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Allow background calls",
+                            color = NominoInk,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = "Enable high-priority alerts with your device ringtone even when Nomino is in the background.",
+                            color = NominoMute,
+                            fontSize = 12.sp,
+                            lineHeight = 16.sp,
+                        )
+                    }
+                    Button(
+                        onClick = onRequestBackgroundPermission,
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(containerColor = NominoInk, contentColor = Color.White),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                    ) {
+                        Text("Enable", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    IconButton(
+                        onClick = { bgBannerDismissed = true },
+                        modifier = Modifier.size(28.dp),
+                    ) {
+                        Icon(Icons.Rounded.Close, contentDescription = "Dismiss", tint = NominoMute, modifier = Modifier.size(16.dp))
+                    }
                 }
             }
         }
@@ -1597,6 +1660,10 @@ private fun ContactsTab(
 @Composable
 private fun AccountSettingsSheetContent(
     account: NominoAccount,
+    backgroundAllowed: Boolean,
+    notificationsAllowed: Boolean,
+    onRequestBackgroundPermission: () -> Unit,
+    onRequestNotificationPermission: () -> Unit,
     onPickProfilePhoto: () -> Unit,
     onSaveProfile: (displayName: String, ratePerSecond: String?) -> Unit,
     onReplayOnboarding: () -> Unit,
@@ -1717,6 +1784,74 @@ private fun AccountSettingsSheetContent(
             }
         }
 
+        // Calls & Background Permissions (shown to ALL users: battery optimization + high-priority ringtone)
+        Text("Calls & Background", color = NominoMute, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+
+        Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = NominoCanvas,
+            border = BorderStroke(1.dp, NominoBorder),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Run in background", color = NominoInk, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            text = if (backgroundAllowed) "Unrestricted · Ready for incoming calls" else "Keep Nomino active when minimized",
+                            color = if (backgroundAllowed) NominoGood else NominoMute,
+                            fontSize = 11.5.sp,
+                        )
+                    }
+                    Surface(
+                        onClick = onRequestBackgroundPermission,
+                        shape = CircleShape,
+                        color = if (backgroundAllowed) NominoMintSoft else NominoInk,
+                    ) {
+                        Text(
+                            text = if (backgroundAllowed) "Enabled" else "Allow",
+                            color = if (backgroundAllowed) NominoGood else Color.White,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("High-priority alerts & ringtone", color = NominoInk, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            text = if (notificationsAllowed) "Uses your device ringtone for incoming calls" else "Enable full-screen ring alerts",
+                            color = if (notificationsAllowed) NominoGood else NominoMute,
+                            fontSize = 11.5.sp,
+                        )
+                    }
+                    Surface(
+                        onClick = onRequestNotificationPermission,
+                        shape = CircleShape,
+                        color = if (notificationsAllowed) NominoMintSoft else NominoInk,
+                    ) {
+                        Text(
+                            text = if (notificationsAllowed) "Active" else "Enable",
+                            color = if (notificationsAllowed) NominoGood else Color.White,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        )
+                    }
+                }
+            }
+        }
+
         // Settings Section (Display name, Save, Onboarding preview, Sign out with "Are you sure?")
         Text("Settings", color = NominoMute, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
 
@@ -1738,19 +1873,6 @@ private fun AccountSettingsSheetContent(
             colors = ButtonDefaults.buttonColors(containerColor = NominoInk, contentColor = Color.White),
         ) {
             Text("Save settings", fontWeight = FontWeight.SemiBold)
-        }
-
-        OutlinedButton(
-            onClick = onReplayOnboarding,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(48.dp),
-            shape = CircleShape,
-            border = BorderStroke(1.dp, NominoBorder),
-        ) {
-            Icon(Icons.Rounded.Replay, contentDescription = null, tint = NominoInk, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
-            Text("Preview onboarding", color = NominoInk, fontWeight = FontWeight.Medium)
         }
 
         // Sign Out + Smooth Animated "Are you sure?" Confirmation
@@ -1835,14 +1957,16 @@ private fun AddContactSheetContent(
     query: String,
     loading: Boolean,
     lookup: io.nomino.app.data.UserLookupResult?,
+    savedContacts: List<NominoContact>,
     onQueryChange: (String) -> Unit,
     onAddContact: (String) -> Unit,
     onClose: () -> Unit,
 ) {
     val notAvailable = !loading && lookup != null && !lookup.exists
     val isSelf = !loading && lookup?.isSelf == true
-    val alreadySaved = !loading && lookup?.exists == true && lookup.isContact
-    val canSave = !loading && lookup != null && lookup.exists && !lookup.isSelf && !lookup.isContact
+    val alreadySaved = !loading && lookup?.exists == true && lookup.nominoId != null &&
+        savedContacts.any { it.nominoId.equals(lookup.nominoId, ignoreCase = true) }
+    val canSave = !loading && lookup != null && lookup.exists && !lookup.isSelf && !alreadySaved
 
     Column(
         modifier = Modifier
@@ -2006,12 +2130,15 @@ private fun AddContactSheetContent(
 @Composable
 private fun DialSheetContent(
     state: NominoUiState,
+    account: NominoAccount,
     contacts: List<NominoContact>,
     onQueryChange: (String) -> Unit,
     onLockEscrow: (Double) -> Unit,
+    onOpenFaucet: () -> Unit,
     onClose: () -> Unit,
     onStartCall: (target: String, peerName: String?, peerAvatar: String?, budgetUsdc: Double, isFree: Boolean, ratePerSec: Long) -> Unit,
 ) {
+    val clipboard = LocalClipboardManager.current
     var budgetUsdc by remember(state.lockedEscrowUsdc) {
         mutableStateOf(if (state.lockedEscrowUsdc > 0.0) state.lockedEscrowUsdc else 10.0)
     }
@@ -2020,6 +2147,7 @@ private fun DialSheetContent(
     val isSelf = !state.lookupLoading && lookup?.isSelf == true
     val foundValid = !state.lookupLoading && lookup != null && lookup.exists && !lookup.isSelf
     val hasPreLockedEscrow = state.lockedEscrowUsdc > 0.0
+    val needsUsdcFunding = foundValid && lookup != null && !lookup.isContact && state.balanceUsdc != null && state.balanceUsdc <= 0.0
 
     Column(
         modifier = Modifier
@@ -2232,10 +2360,41 @@ private fun DialSheetContent(
             }
         }
 
-        // Start Call CTA
+        // USDC Funding Rule Notice for unsaved users when wallet balance is 0
+        if (needsUsdcFunding) {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = Color(0xFFFFF7ED),
+                border = BorderStroke(1.dp, Color(0xFFFED7AA)),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(modifier = Modifier.padding(14.dp)) {
+                    Text(
+                        text = "Fund USDC to call unsaved users",
+                        color = Color(0xFF9A3412),
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Spacer(Modifier.height(3.dp))
+                    Text(
+                        text = "Unsaved peer-to-peer calls settle per second in Arc Testnet USDC. Tap below to copy your wallet address and fund at faucet.circle.com.",
+                        color = Color(0xFF9A3412).copy(alpha = 0.85f),
+                        fontSize = 12.sp,
+                        lineHeight = 16.5.sp,
+                    )
+                }
+            }
+        }
+
+        // Start Call CTA (or Fund USDC redirect when unfunded for unsaved peer)
         val effectiveBudget = if (hasPreLockedEscrow) state.lockedEscrowUsdc else budgetUsdc
         Button(
             onClick = {
+                if (needsUsdcFunding) {
+                    account.address?.let { clipboard.setText(AnnotatedString(it)) }
+                    onOpenFaucet()
+                    return@Button
+                }
                 val valid = lookup ?: return@Button
                 val dest = valid.nominoId ?: return@Button
                 onStartCall(
@@ -2253,22 +2412,27 @@ private fun DialSheetContent(
                 .height(54.dp),
             shape = CircleShape,
             colors = ButtonDefaults.buttonColors(
-                containerColor = NominoInk,
+                containerColor = if (needsUsdcFunding) NominoBrand else NominoInk,
                 contentColor = Color.White,
                 disabledContainerColor = NominoChip,
                 disabledContentColor = NominoMute,
             ),
         ) {
-            Icon(Icons.Rounded.Call, contentDescription = null, modifier = Modifier.size(19.dp))
+            Icon(
+                imageVector = if (needsUsdcFunding) Icons.Rounded.AccountBalanceWallet else Icons.Rounded.Call,
+                contentDescription = null,
+                modifier = Modifier.size(19.dp),
+            )
             Spacer(Modifier.width(8.dp))
             Text(
                 text = when {
                     notAvailable -> "User not available"
+                    needsUsdcFunding -> "Fund USDC (Circle Faucet)"
                     foundValid && lookup != null -> {
                         when {
                             lookup.isContact -> "Call ${lookup.title} (Free)"
                             hasPreLockedEscrow -> "Call ${lookup.title} (${state.lockedEscrowUsdc.toInt()} USDC escrow)"
-                            else -> "Lock ${budgetUsdc.toInt()} USDC & Call"
+                            else -> "Call ${lookup.title} (${budgetUsdc.toInt()} USDC)"
                         }
                     }
                     else -> "Enter a verified @handle or ID"
@@ -2323,6 +2487,7 @@ private fun LiveCallOverlay(
     onToggleMute: () -> Unit,
     onToggleSpeaker: () -> Unit,
     onEnd: () -> Unit,
+    onCallAgain: () -> Unit,
     onDismissEnded: () -> Unit,
 ) {
     val infinite = rememberInfiniteTransition(label = "call_sonar")
@@ -2488,15 +2653,32 @@ private fun LiveCallOverlay(
             // Bottom Tactile Controls
             when {
                 call.phase == "ended" -> {
-                    Button(
-                        onClick = onDismissEnded,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(56.dp),
-                        shape = CircleShape,
-                        colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = NominoInk),
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Text("Done", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                        Button(
+                            onClick = onDismissEnded,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(56.dp),
+                            shape = CircleShape,
+                            colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = NominoInk),
+                        ) {
+                            Text("Done", fontSize = 15.5.sp, fontWeight = FontWeight.Bold)
+                        }
+                        Button(
+                            onClick = onCallAgain,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(56.dp),
+                            shape = CircleShape,
+                            colors = ButtonDefaults.buttonColors(containerColor = NominoMint, contentColor = Color(0xFF0A261B)),
+                        ) {
+                            Icon(Icons.Rounded.Call, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(7.dp))
+                            Text("Call again", fontSize = 15.5.sp, fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
 

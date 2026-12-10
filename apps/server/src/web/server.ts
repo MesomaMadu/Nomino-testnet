@@ -3,10 +3,12 @@ import { config } from '../config.ts'
 import { buildApp } from '../http/routes.ts'
 import { serveWeb } from './transport.ts'
 import { db, migrate } from '../db/index.ts'
+import { migrateAllLegacyIdentities } from './identity.ts'
 import { registerWeb } from './routes.ts'
 import { enqueue, pingPeers, restore, sweep } from './signaling.ts'
 
 await migrate()
+await migrateAllLegacyIdentities()
 // This signaling service has a single writer. Take a session lock before recovering
 // interrupted calls so a second service cannot terminate the first one's sessions.
 const leader = await db().connect()

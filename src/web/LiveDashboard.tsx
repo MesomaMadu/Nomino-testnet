@@ -50,14 +50,14 @@ export function LiveDashboard(props: WorkspaceProps & { account: Account; page: 
   const table = {rows,onCall:openCall,reclaimBusy:false,onReclaim:()=>{}}
   const network = arcTestnet.name
   return <>
-    <Frame page={page} onPage={navigate} handle={account.handle ?? ''} avatarUrl={account.avatarUrl} alerts={setup ? [{id:'profile',tone:'info',title:'Confirm your call rate',body:'Open Settings to enable test calls.',page:'account'}] : []}
+    <Frame page={page} onPage={navigate} handle={account.handle ?? ''} displayName={account.displayName} avatarUrl={account.avatarUrl} alerts={setup ? [{id:'profile',tone:'info',title:'Confirm your call rate',body:'Open Settings to enable test calls.',page:'account'}] : []}
       onNewCall={()=>openCall()} newCallDisabled={!!props.call && props.call.phase !== 'ended'} onSearch={q=>{setQuery(q);setFilter('all');navigate('calls')}} onSignOut={()=>void perform(props.onSignOut)}
       onOpenAccountContacts={()=>setAccountModalOpen(true)} photoModalOpen={photoModalOpen} onPhotoModalChange={setPhotoModalOpen}>
       {props.notice && <p role="status" className="mb-3 rounded-2xl bg-canvas p-3 text-sm">{props.notice}</p>}
       {page==='overview' && <Overview {...table} balance={balance} network={network} series={series} escrow={0} spentToday={sum(todayCalls,'outgoing')} earnedToday={sum(todayCalls,'incoming')}
         callsToday={{spent:todayCalls.filter(c=>c.direction==='outgoing').length,earned:todayCalls.filter(c=>c.direction==='incoming').length}}
         contacts={contacts.map(c=>({name:c.displayName || labelTarget(c.nominoId),sub:c.handle ? '@'+c.handle : 'Contact',handle:c.nominoId,avatarUrl:c.avatarUrl ?? null,online:Boolean(c.online)}))}
-        handle={account.handle ?? ''} nominoId={formatId(account.nominoId)}
+        handle={account.handle ?? ''} displayName={account.displayName} nominoId={formatId(account.nominoId)}
         rateLabel={account.ratePerSecond ? `Rate · $${(Number(account.ratePerSecond) * 60 / 1e6).toFixed(5)}/min` : 'Default rate · $0.00006/min'}
         setup={setup} onPage={navigate} onOpenContacts={()=>setAccountModalOpen(true)} faucetUrl={faucet}/>}
       {page==='calls' && <CallsPage {...table} totals={{spent:sum(recents,'outgoing'),earned:sum(recents,'incoming'),calls:recents.length,talkMinutes:recents.reduce((n,c)=>n+(c.seconds ?? 0),0)/60}} query={query} onQuery={setQuery} filter={filter} onFilter={setFilter}/>}

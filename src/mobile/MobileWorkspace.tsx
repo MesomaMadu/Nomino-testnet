@@ -304,6 +304,8 @@ export function MobileWorkspace(p: MobileWorkspaceProps) {
           initial={dialTargetInitial ?? ''}
           contacts={p.contacts}
           rateConfirmed={Boolean(p.account.rateConfirmed)}
+          balanceUsdc={p.balance != null ? Number(p.balance) / 1e6 : null}
+          walletAddress={p.account.address ?? undefined}
           onOpenAccount={() => setAccountOpen(true)}
           onCall={p.onCall}
           onClose={() => setDialTargetInitial(null)}

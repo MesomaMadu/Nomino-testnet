@@ -1,0 +1,61 @@
+/* =============================================================================
+   Nomino Design System — Three-Layer Token Architecture
+   Layer 1: Primitives -> Layer 2: Semantic -> Layer 3: Component (VoicePass)
+   ============================================================================= */
+
+:root {
+  /* === LAYER 1: PRIMITIVES === */
+  --color-slate-950: #11151e;
+  --color-slate-900: #171d2a;
+  --color-slate-800: #222938;
+  --color-white-100: #ffffff;
+  --color-white-68: rgba(255, 255, 255, 0.68);
+  --color-white-46: rgba(255, 255, 255, 0.46);
+  --color-white-14: rgba(255, 255, 255, 0.14);
+  --color-white-09: rgba(255, 255, 255, 0.09);
+  --color-white-05: rgba(255, 255, 255, 0.05);
+  --color-emerald-400: #3fd6a6;
+  --color-emerald-400-16: rgba(63, 214, 166, 0.16);
+  --color-emerald-400-35: rgba(63, 214, 166, 0.35);
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+
+  --radius-inner: 10px;
+  --radius-card: 20px;
+  --radius-pill: 999px;
+
+  /* === LAYER 2: SEMANTIC === */
+  --surface-instrument-top: var(--color-slate-950);
+  --surface-instrument-bottom: var(--color-slate-900);
+  --surface-instrument-elevated: var(--color-white-05);
+  --border-instrument-hairline: var(--color-white-09);
+  --border-instrument-hover: var(--color-white-14);
+  --text-on-instrument-primary: var(--color-white-100);
+  --text-on-instrument-secondary: var(--color-white-68);
+  --text-on-instrument-muted: var(--color-white-46);
+  --accent-signal: var(--color-emerald-400);
+  --accent-signal-soft: var(--color-emerald-400-16);
+  --accent-signal-border: var(--color-emerald-400-35);
+
+  /* === LAYER 3: COMPONENT — VOICE PASS === */
+  --vp-bg: linear-gradient(160deg, var(--surface-instrument-top) 0%, var(--surface-instrument-bottom) 100%);
+  --vp-border: var(--border-instrument-hairline);
+  --vp-border-hover: var(--border-instrument-hover);
+  --vp-divider: var(--border-instrument-hairline);
+  --vp-pill-bg: var(--surface-instrument-elevated);
+  --vp-pill-border: var(--border-instrument-hairline);
+  --vp-pill-copied-bg: var(--accent-signal-soft);
+  --vp-pill-copied-border: var(--accent-signal-border);
+  --vp-fg: var(--text-on-instrument-primary);
+  --vp-fg-secondary: var(--text-on-instrument-secondary);
+  --vp-fg-muted: var(--text-on-instrument-muted);
+  --vp-accent: var(--accent-signal);
+  --vp-radius: var(--radius-card);
+  --vp-padding-y: var(--space-5);
+  --vp-padding-x: var(--space-6);
+}

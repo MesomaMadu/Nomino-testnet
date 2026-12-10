@@ -9,6 +9,8 @@ export function MobileDialSheet({
   initial,
   contacts,
   rateConfirmed,
+  balanceUsdc,
+  walletAddress,
   onOpenAccount,
   onCall,
   onClose,
@@ -16,6 +18,8 @@ export function MobileDialSheet({
   initial: string
   contacts: Contact[]
   rateConfirmed: boolean
+  balanceUsdc: number | null
+  walletAddress?: string
   onOpenAccount: () => void
   onCall: (target: string) => Promise<void>
   onClose: () => void
@@ -58,10 +62,23 @@ export function MobileDialSheet({
 
   const notAvailable = lookupState === 'done' && lookup !== null && !lookup.exists
   const isSelf = lookupState === 'done' && Boolean(lookup?.isSelf)
+  const isFreeContact = Boolean(lookup?.isContact)
+  const needsUsdcFunding = Boolean(target && lookup?.exists && !isSelf && !isFreeContact && balanceUsdc !== null && balanceUsdc <= 0)
   const canDial = Boolean(target && !busy && rateConfirmed && !notAvailable && !isSelf && lookupState !== 'loading')
+
+  function openFaucet() {
+    if (walletAddress && navigator.clipboard) {
+      void navigator.clipboard.writeText(walletAddress).catch(() => {})
+    }
+    window.open('https://faucet.circle.com', '_blank', 'noopener,noreferrer')
+  }
 
   async function start(dest: string) {
     if (!dest || busy) return
+    if (needsUsdcFunding) {
+      openFaucet()
+      return
+    }
     setBusy(true)
     setError('')
     try {
@@ -152,11 +169,9 @@ export function MobileDialSheet({
                   src={lookup.avatarUrl}
                   size={42}
                 />
-                <span
-                  className={`absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-canvas ${
-                    lookup.online ? 'bg-mint' : 'bg-[#cbd5e1]'
-                  }`}
-                />
+                {lookup.online && (
+                  <span className="absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-canvas bg-[#10b981]" />
+                )}
               </div>
               <div className="min-w-0 flex-1">
                 <div className="truncate text-[15px] font-semibold">
@@ -177,12 +192,23 @@ export function MobileDialSheet({
 
         <div className="mt-5 rounded-card bg-canvas p-4">
           <div className="flex items-center gap-2">
-            <Pill tone="good">Free contact calls</Pill>
-            <Pill tone="neutral">Testnet</Pill>
+            <Pill tone="good">Direct P2P Calls</Pill>
+            <Pill tone="neutral">Arc Testnet</Pill>
           </div>
           <p className="mt-2.5 text-[13px] leading-relaxed text-body">
-            Ask the other person (for example, your desktop account) to add your Nomino ID or handle in Contacts and keep Nomino open. Paid calls are awaiting testnet verification.
+            {needsUsdcFunding
+              ? 'Fund Arc Testnet USDC to call users outside your saved contacts. Tap below to copy your wallet address and open Circle Faucet.'
+              : 'Saved contacts connect free. Unsaved Nomino users connect with the same peer-to-peer audio once your wallet has Arc Testnet USDC.'}
           </p>
+          {needsUsdcFunding && (
+            <button
+              type="button"
+              onClick={openFaucet}
+              className="mt-3 rounded-full bg-brand px-4 py-2 text-xs font-semibold text-white"
+            >
+              Fund USDC at Circle Faucet
+            </button>
+          )}
         </div>
 
         {contacts.length > 0 && (
@@ -202,11 +228,9 @@ export function MobileDialSheet({
                     >
                       <div className="relative">
                         <Avatar name={label} src={c.avatarUrl} size={40} />
-                        <span
-                          className={`absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-canvas ${
-                            c.online ? 'bg-mint' : 'bg-[#cbd5e1]'
-                          }`}
-                        />
+                        {c.online && (
+                          <span className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-canvas bg-[#10b981]" />
+                        )}
                       </div>
                       <div className="min-w-0 flex-1">
                         <div className="truncate text-[15px] font-semibold">{label}</div>
@@ -226,7 +250,13 @@ export function MobileDialSheet({
 
       <div className="fixed inset-x-0 bottom-0 z-20 mx-auto flex max-w-[430px] gap-3 bg-gradient-to-t from-white from-70% to-white/0 px-5 pb-7 pt-6">
         <PrimaryButton disabled={!canDial} onClick={() => target && canDial && void start(lookup?.nominoId ?? target)}>
-          {busy ? 'Calling…' : notAvailable ? 'User not available' : 'Start voice call'}
+          {busy
+            ? 'Calling…'
+            : notAvailable
+              ? 'User not available'
+              : needsUsdcFunding
+                ? 'Fund USDC (Circle Faucet)'
+                : 'Start voice call'}
         </PrimaryButton>
       </div>
     </Screen>

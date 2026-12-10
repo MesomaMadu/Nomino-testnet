@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { Camera, Image as ImageIcon, Trash2, X } from 'lucide-react'
 import { toast } from 'sonner'
@@ -12,58 +12,65 @@ function storageKey(handle: string) {
   return `nomino:profile-photo:${clean}`
 }
 
+function subscribeAvatar(onChange: () => void) {
+  window.addEventListener(AVATAR_EVENT, onChange)
+  window.addEventListener('storage', onChange)
+  return () => {
+    window.removeEventListener(AVATAR_EVENT, onChange)
+    window.removeEventListener('storage', onChange)
+  }
+}
+
 export function useProfilePhoto(handle: string, serverUrl?: string | null) {
   const key = storageKey(handle)
-  const [localPhoto, setLocalPhoto] = useState<string | null>(() => {
-    try {
-      return localStorage.getItem(key)
-    } catch {
-      return null
-    }
-  })
+  const localPhoto = useSyncExternalStore(
+    subscribeAvatar,
+    () => {
+      try {
+        return localStorage.getItem(key)
+      } catch {
+        return null
+      }
+    },
+    () => null,
+  )
 
   useEffect(() => {
     if (!serverUrl) return
     try {
-      if (!localStorage.getItem(key)) localStorage.setItem(key, serverUrl)
+      if (localStorage.getItem(key) !== serverUrl) {
+        localStorage.setItem(key, serverUrl)
+        window.dispatchEvent(new Event(AVATAR_EVENT))
+      }
     } catch {
       // Ignore storage errors
     }
   }, [key, serverUrl])
 
-  useEffect(() => {
-    function sync() {
-      try {
-        setLocalPhoto(localStorage.getItem(key))
-      } catch {
-        setLocalPhoto(null)
-      }
-    }
-    window.addEventListener(AVATAR_EVENT, sync)
-    window.addEventListener('storage', sync)
-    return () => {
-      window.removeEventListener(AVATAR_EVENT, sync)
-      window.removeEventListener('storage', sync)
-    }
-  }, [key])
-
   const photo = localPhoto ?? serverUrl ?? null
 
-  function savePhoto(dataUrl: string | null) {
+  async function savePhoto(dataUrl: string | null): Promise<boolean> {
     try {
       if (dataUrl) localStorage.setItem(key, dataUrl)
       else localStorage.removeItem(key)
-      setLocalPhoto(dataUrl)
       window.dispatchEvent(new Event(AVATAR_EVENT))
     } catch {
-      toast.error('Could not save profile photo in browser storage.')
+      // Even if localStorage is full, still persist to the server below.
     }
-    void api('/web/avatar', {
-      method: 'PUT',
-      body: JSON.stringify({ avatarUrl: dataUrl }),
-    }).catch(() => {
-      // Offline / unauthenticated preview — local cache still holds it.
-    })
+    try {
+      await api('/web/avatar', {
+        method: 'PUT',
+        body: JSON.stringify({ avatarUrl: dataUrl }),
+      })
+      return true
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : ''
+      if (msg && msg !== 'unauthorized') {
+        toast.error('Could not sync profile photo to server. Please try again.')
+        return false
+      }
+      return true
+    }
   }
 
   return { photo, savePhoto }
@@ -85,15 +92,17 @@ function cropSquareToDataUrl(source: CanvasImageSource, width: number, height: n
 export function ProfilePhotoModal({
   open,
   handle,
+  avatarUrl,
   initials,
   onClose,
 }: {
   open: boolean
   handle: string
+  avatarUrl?: string | null
   initials: string
   onClose: () => void
 }) {
-  const { photo, savePhoto } = useProfilePhoto(handle)
+  const { photo, savePhoto } = useProfilePhoto(handle, avatarUrl)
   const galleryRef = useRef<HTMLInputElement>(null)
   const cameraFallbackRef = useRef<HTMLInputElement>(null)
   const videoRef = useRef<HTMLVideoElement>(null)
@@ -157,9 +166,16 @@ export function ProfilePhotoModal({
     reader.onload = () => {
       const img = new Image()
       img.onload = () => {
-        savePhoto(cropSquareToDataUrl(img, img.naturalWidth, img.naturalHeight))
-        toast.success('Profile photo updated.')
-        onClose()
+        const cropped = cropSquareToDataUrl(img, img.naturalWidth, img.naturalHeight)
+        void savePhoto(cropped).then((ok) => {
+          if (ok) {
+            toast.success('Profile photo updated.')
+            onClose()
+          }
+        })
+      }
+      img.onerror = () => {
+        toast.error('Could not read that image. Try a JPG, PNG, or WebP photo.')
       }
       img.src = String(reader.result)
     }
@@ -188,9 +204,13 @@ export function ProfilePhotoModal({
   function captureFromVideo() {
     const v = videoRef.current
     if (!v || !v.videoWidth || !v.videoHeight) return
-    savePhoto(cropSquareToDataUrl(v, v.videoWidth, v.videoHeight))
-    toast.success('Profile photo captured.')
-    handleClose()
+    const cropped = cropSquareToDataUrl(v, v.videoWidth, v.videoHeight)
+    void savePhoto(cropped).then((ok) => {
+      if (ok) {
+        toast.success('Profile photo captured.')
+        handleClose()
+      }
+    })
   }
 
   return (
@@ -305,9 +325,12 @@ export function ProfilePhotoModal({
                   <button
                     type="button"
                     onClick={() => {
-                      savePhoto(null)
-                      toast.success('Profile photo removed.')
-                      onClose()
+                      void savePhoto(null).then((ok) => {
+                        if (ok) {
+                          toast.success('Profile photo removed.')
+                          onClose()
+                        }
+                      })
                     }}
                     className="mt-1 inline-flex h-10 w-full items-center justify-center gap-2 rounded-full text-[13px] font-medium text-bad transition-colors hover:bg-badSoft"
                   >

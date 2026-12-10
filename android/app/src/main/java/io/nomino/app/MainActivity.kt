@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.util.Base64
 import androidx.activity.ComponentActivity
@@ -34,12 +35,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.lifecycleScope
+import io.nomino.app.audio.IncomingCallNotifier
 import io.nomino.app.data.OnboardingStep
 import io.nomino.app.ui.NominoViewModel
 import io.nomino.app.ui.screens.AccountReadyScreen
@@ -62,6 +66,8 @@ import java.io.ByteArrayOutputStream
 class MainActivity : ComponentActivity() {
     private val viewModel: NominoViewModel by viewModels()
     private var pendingAudioAction: (() -> Unit)? = null
+    private var backgroundAllowed by mutableStateOf(false)
+    private var notificationsAllowed by mutableStateOf(false)
 
     private val micPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission(),
@@ -71,6 +77,12 @@ class MainActivity : ComponentActivity() {
         if (granted) {
             action?.invoke()
         }
+    }
+
+    private val notificationPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) {
+        refreshSystemPermissions()
     }
 
     private val photoPickerLauncher = registerForActivityResult(
@@ -89,6 +101,7 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
         )
         handleDeepLink(intent)
+        refreshSystemPermissions()
 
         setContent {
             NominoTheme {
@@ -216,6 +229,10 @@ class MainActivity : ComponentActivity() {
                                     onAddContact = viewModel::addContact,
                                     onRemoveContact = viewModel::removeContact,
                                     onOpenFaucet = { openCustomTab("https://faucet.circle.com") },
+                                    backgroundAllowed = backgroundAllowed,
+                                    notificationsAllowed = notificationsAllowed,
+                                    onRequestBackgroundPermission = { requestBackgroundPermission() },
+                                    onRequestNotificationPermission = { requestNotificationPermission() },
                                     onReplayOnboarding = viewModel::replayOnboarding,
                                     onSignOut = viewModel::signOut,
                                     onClearToast = viewModel::clearToast,
@@ -228,10 +245,37 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        refreshSystemPermissions()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         handleDeepLink(intent)
+    }
+
+    private fun refreshSystemPermissions() {
+        backgroundAllowed = IncomingCallNotifier.isBatteryOptimizationIgnored(this)
+        notificationsAllowed = IncomingCallNotifier.hasNotificationPermission(this)
+    }
+
+    private fun requestNotificationPermission() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !IncomingCallNotifier.hasNotificationPermission(this)) {
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            refreshSystemPermissions()
+        }
+    }
+
+    private fun requestBackgroundPermission() {
+        if (!IncomingCallNotifier.hasNotificationPermission(this) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        runCatching {
+            startActivity(IncomingCallNotifier.buildBatteryOptimizationIntent(this))
+        }
     }
 
     private fun handleDeepLink(intent: Intent?) {

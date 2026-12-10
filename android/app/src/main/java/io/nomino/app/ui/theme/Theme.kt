@@ -33,7 +33,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -365,7 +365,8 @@ fun PeerAvatar(
 }
 
 /**
- * Sculpted metallic cobalt Nomino Voice Pass — shared across Step 6 (Account Created) & Dashboard Home.
+ * Unslopped Nomino Voice Pass — architectural anodized-obsidian acoustic instrument card.
+ * Shared across Step 6 (Account Created) & Cards/Wallet tab, matching Web & Landing pixel-for-pixel.
  */
 @Composable
 fun SculptedVoicePass(
@@ -376,118 +377,209 @@ fun SculptedVoicePass(
     onClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
+    val cleanDigits = formattedId.filter { it.isDigit() }
+    val displayId = if (cleanDigits.length == 12) {
+        "${cleanDigits.substring(0, 4)}  ${cleanDigits.substring(4, 8)}  ${cleanDigits.substring(8, 12)}"
+    } else {
+        formattedId.replace("-", "  ").replace("·", "  ")
+    }
+    val compactRate = Regex("\\$[0-9.,]+/min").find(rateLabel)?.value ?: rateLabel
+
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(196.dp)
-            .clip(RoundedCornerShape(24.dp))
+            .height(206.dp)
+            .clip(RoundedCornerShape(20.dp))
             .background(
                 Brush.linearGradient(
-                    colors = listOf(NominoCobaltLight, NominoBrand, NominoCobaltDeep),
+                    colors = listOf(Color(0xFF11151E), Color(0xFF171D2A)),
                     start = Offset(0f, 0f),
-                    end = Offset(900f, 600f),
+                    end = Offset(720f, 520f),
                 ),
+            )
+            .border(
+                width = 1.dp,
+                color = Color.White.copy(alpha = 0.09f),
+                shape = RoundedCornerShape(20.dp),
             )
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
     ) {
-        // Subtle architectural light arcs inside the card
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            drawCircle(
-                color = NominoMint.copy(alpha = 0.16f),
-                radius = size.width * 0.42f,
-                center = Offset(size.width * 0.94f, -size.height * 0.12f),
-            )
-            drawCircle(
-                color = Color.White.copy(alpha = 0.09f),
-                radius = size.width * 0.34f,
-                center = Offset(size.width * 0.06f, size.height * 1.08f),
-            )
-        }
-
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(22.dp),
+                .padding(horizontal = 22.dp, vertical = 20.dp),
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
+            // Top Row: Original 5-bar acoustic mark + sentence-case "Voice pass" | Status pill
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = if (copied) "NOMINO ID COPIED" else "NOMINO VOICE PASS",
-                    color = Color.White.copy(alpha = 0.88f),
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    letterSpacing = 1.2.sp,
-                )
-                Icon(
-                    imageVector = if (copied) Icons.Rounded.Check else Icons.Rounded.Wifi,
-                    contentDescription = null,
-                    tint = if (copied) NominoMint else Color.White.copy(alpha = 0.82f),
-                    modifier = Modifier.size(18.dp),
-                )
-            }
-
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                // Metallic EMV chip
-                Canvas(modifier = Modifier.size(width = 38.dp, height = 26.dp)) {
-                    drawRoundRect(
-                        color = Color(0xFFFDF0D5),
-                        cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx()),
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Canvas(modifier = Modifier.size(20.dp)) {
+                        val barW = 2.dp.toPx()
+                        val r = CornerRadius(1.dp.toPx(), 1.dp.toPx())
+                        val heights = listOf(0.24f, 0.54f, 0.80f, 0.54f, 0.24f)
+                        val xs = listOf(2f, 5.5f, 9f, 12.5f, 16f)
+                        heights.forEachIndexed { idx, h ->
+                            val bh = size.height * h
+                            val top = (size.height - bh) / 2f
+                            val tint = when (idx) {
+                                2 -> NominoMint
+                                1, 3 -> Color.White.copy(alpha = 0.88f)
+                                else -> Color.White.copy(alpha = 0.62f)
+                            }
+                            drawRoundRect(
+                                color = tint,
+                                topLeft = Offset(xs[idx].dp.toPx(), top),
+                                size = Size(barW, bh),
+                                cornerRadius = r,
+                            )
+                        }
+                    }
+                    Text(
+                        text = "Voice pass",
+                        color = Color.White.copy(alpha = 0.72f),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
                     )
-                    val lineColor = NominoInk.copy(alpha = 0.22f)
-                    drawLine(lineColor, Offset(size.width * 0.34f, 0f), Offset(size.width * 0.34f, size.height), 1.5f)
-                    drawLine(lineColor, Offset(size.width * 0.66f, 0f), Offset(size.width * 0.66f, size.height), 1.5f)
-                    drawLine(lineColor, Offset(0f, size.height * 0.36f), Offset(size.width * 0.34f, size.height * 0.36f), 1.5f)
-                    drawLine(lineColor, Offset(size.width * 0.66f, size.height * 0.36f), Offset(size.width, size.height * 0.36f), 1.5f)
-                    drawLine(lineColor, Offset(0f, size.height * 0.66f), Offset(size.width * 0.34f, size.height * 0.66f), 1.5f)
-                    drawLine(lineColor, Offset(size.width * 0.66f, size.height * 0.66f), Offset(size.width, size.height * 0.66f), 1.5f)
                 }
 
-                Text(
-                    text = formattedId,
-                    color = Color.White,
-                    fontSize = 18.sp,
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.SemiBold,
-                    letterSpacing = 1.2.sp,
-                )
+                Row(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(if (copied) NominoMint.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.05f))
+                        .border(
+                            width = 1.dp,
+                            color = if (copied) NominoMint.copy(alpha = 0.36f) else Color.White.copy(alpha = 0.09f),
+                            shape = CircleShape,
+                        )
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (copied) {
+                        Icon(
+                            imageVector = Icons.Rounded.Check,
+                            contentDescription = null,
+                            tint = NominoMint,
+                            modifier = Modifier.size(13.dp),
+                        )
+                        Text(
+                            text = "ID copied",
+                            color = NominoMint,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(NominoMint),
+                        )
+                        Text(
+                            text = "Copy ID",
+                            color = Color.White.copy(alpha = 0.72f),
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                        Icon(
+                            imageVector = Icons.Rounded.ContentCopy,
+                            contentDescription = null,
+                            tint = Color.White.copy(alpha = 0.65f),
+                            modifier = Modifier.size(12.dp),
+                        )
+                    }
+                }
             }
 
+            // Middle Focal Band: Crisp 12-digit monospace Nomino ID + etched 7-bar acoustic scale
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Bottom,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column {
+                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     Text(
-                        text = rateLabel,
-                        color = Color.White.copy(alpha = 0.78f),
+                        text = "Nomino ID",
+                        color = Color.White.copy(alpha = 0.46f),
                         fontSize = 11.5.sp,
                     )
-                    Spacer(Modifier.height(2.dp))
                     Text(
-                        text = handleLabel,
+                        text = displayId,
                         color = Color.White,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 20.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Medium,
+                        letterSpacing = 0.8.sp,
                     )
                 }
 
-                // Dual overlapping emerald + frost circles
-                Canvas(modifier = Modifier.size(width = 42.dp, height = 26.dp)) {
-                    drawCircle(
-                        color = NominoMint.copy(alpha = 0.94f),
-                        radius = 11.dp.toPx(),
-                        center = Offset(14.dp.toPx(), size.height / 2f),
-                    )
-                    drawCircle(
-                        color = Color.White.copy(alpha = 0.72f),
-                        radius = 11.dp.toPx(),
-                        center = Offset(28.dp.toPx(), size.height / 2f),
-                    )
+                Canvas(modifier = Modifier.size(width = 38.dp, height = 28.dp)) {
+                    val bars = listOf(0.28f, 0.56f, 0.36f, 0.86f, 0.50f, 0.22f, 0.36f)
+                    val barW = 1.5.dp.toPx()
+                    val step = size.width / (bars.size - 1)
+                    bars.forEachIndexed { idx, frac ->
+                        val bh = size.height * frac
+                        val top = (size.height - bh) / 2f
+                        drawRoundRect(
+                            color = if (idx == 3) NominoMint.copy(alpha = 0.88f) else Color.White.copy(alpha = 0.20f),
+                            topLeft = Offset((idx * step - barW / 2f).coerceIn(0f, size.width - barW), top),
+                            size = Size(barW, bh),
+                            cornerRadius = CornerRadius(barW / 2f, barW / 2f),
+                        )
+                    }
+                }
+            }
+
+            // Bottom Telemetry Row separated by 1dp hairline
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(1.dp)
+                        .background(Color.White.copy(alpha = 0.09f)),
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.Bottom,
+                ) {
+                    Column {
+                        Text(
+                            text = handleLabel,
+                            color = Color.White,
+                            fontSize = 14.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = "Arc Testnet · Free for contacts",
+                            color = Color.White.copy(alpha = 0.46f),
+                            fontSize = 11.sp,
+                        )
+                    }
+
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(
+                            text = compactRate,
+                            color = Color.White,
+                            fontSize = 13.sp,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Medium,
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = "Per-second rate",
+                            color = Color.White.copy(alpha = 0.46f),
+                            fontSize = 11.sp,
+                        )
+                    }
                 }
             }
         }

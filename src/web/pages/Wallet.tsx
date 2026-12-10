@@ -52,10 +52,10 @@ export function WalletPage(p: WalletPageProps) {
         </motion.div>
       )}
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
-        <motion.div {...rise(1)} className="group/tilt">
+        <motion.div {...rise(1)}>
           <Tilt
-            className="relative overflow-hidden rounded-[26px] bg-gradient-to-br from-[#1d2330] via-[#1e2c4d] to-[#1b4a7a] p-7 text-white shadow-[0_34px_70px_-34px_rgba(21,40,80,0.8),inset_0_1px_0_rgba(255,255,255,0.15)]"
-            max={4}
+            className="relative overflow-hidden rounded-[24px] bg-gradient-to-br from-[#1d2330] via-[#1e2c4d] to-[#1b4a7a] p-7 text-white shadow-[0_28px_60px_-34px_rgba(21,40,80,0.7),inset_0_1px_0_rgba(255,255,255,0.12)]"
+            max={3}
           >
             <motion.span
               aria-hidden="true"
@@ -105,29 +105,29 @@ export function WalletPage(p: WalletPageProps) {
         </motion.div>
 
         <motion.div {...rise(2)} className="flex flex-col gap-4">
-          <div className="rounded-[22px] bg-[#e7e1f6] p-5 shadow-[inset_0_1px_0_rgba(255,255,255,0.7)]">
+          <div className="rounded-[20px] border border-[#e4e7ee] bg-white p-5">
             <div className="flex items-center justify-between">
               <div>
-                <div className="text-[13px] text-body">Locked in escrow</div>
+                <div className="text-[13px] font-medium text-mute">Locked in escrow</div>
                 <div className="mt-1 flex items-baseline gap-1.5">
-                  <Count value={p.escrow} className="text-[30px] font-bold tracking-[-0.03em]" />
+                  <Count value={p.escrow} className="text-[30px] font-semibold tracking-[-0.03em] text-ink" />
                   <span className="text-[13px] font-semibold text-body">USDC</span>
                 </div>
               </div>
               {p.inCall ? (
-                <span className="flex items-center gap-2 rounded-full bg-white px-3 py-1.5 text-[12px] font-semibold text-good">
+                <span className="flex items-center gap-2 rounded-full bg-goodSoft px-3 py-1.5 text-[12px] font-semibold text-good">
                   <motion.span className="h-2 w-2 rounded-full bg-good" animate={{ opacity: [1, 0.3, 1] }} transition={{ duration: 1.4, repeat: Infinity }} />
                   In a live call
                 </span>
               ) : (
-                <span className="grid h-12 w-12 place-items-center rounded-2xl bg-white text-[#7c5cd6]">
+                <span className="grid h-12 w-12 place-items-center rounded-2xl bg-brandSoft text-brand">
                   <Lock size={22} />
                 </span>
               )}
             </div>
           </div>
-          <div className="rounded-[22px] bg-canvas p-5">
-            <h3 className="text-[15px] font-bold">How escrow protects you</h3>
+          <div className="rounded-[20px] border border-[#e4e7ee] bg-white p-5">
+            <h3 className="text-[15px] font-semibold text-ink">How escrow protects you</h3>
             <ul className="mt-3 flex flex-col gap-3.5">
               {PROTECTION.map(({ Icon, title, body }, i) => (
                 <motion.li
@@ -137,11 +137,11 @@ export function WalletPage(p: WalletPageProps) {
                   transition={{ delay: 0.25 + i * 0.08, duration: 0.4, ease: EASE }}
                   className="flex gap-3"
                 >
-                  <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-white text-brand shadow-sm">
+                  <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-canvas text-brand">
                     <Icon size={17} />
                   </span>
                   <span>
-                    <span className="block text-[14px] font-semibold">{title}</span>
+                    <span className="block text-[14px] font-semibold text-ink">{title}</span>
                     <span className="block text-[13px] leading-snug text-mute">{body}</span>
                   </span>
                 </motion.li>
@@ -151,9 +151,9 @@ export function WalletPage(p: WalletPageProps) {
         </motion.div>
       </div>
 
-      <motion.section {...rise(3)} aria-label="Activity">
-        <h2 className="mb-3 text-[19px] font-bold tracking-[-0.02em]">Activity</h2>
-        <div className="rounded-[22px] bg-canvas px-4 py-1">
+      <motion.section {...rise(3)} aria-label="Activity" className="rounded-[20px] border border-[#e4e7ee] bg-white p-5">
+        <h2 className="mb-3 text-[15px] font-semibold text-ink">Activity</h2>
+        <div className="rounded-2xl bg-canvas px-4 py-1">
           {p.activity.length === 0 && <p className="py-6 text-center text-sm text-mute">Your payments will show up here.</p>}
           {p.activity.map((a, i) => (
             <motion.div
