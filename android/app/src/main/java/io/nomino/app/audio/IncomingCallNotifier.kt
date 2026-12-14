@@ -43,21 +43,18 @@ class IncomingCallNotifier(private val context: Context) {
     }
 
     fun ensureChannels() {
-        val ringtoneUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
-        val audioAttrs = AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
-            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-            .build()
+        // Delete legacy channels that previously cached a notification ringtone so OS never plays a duplicate sound
+        runCatching { notificationManager.deleteNotificationChannel("nomino_incoming_calls") }
+        runCatching { notificationManager.deleteNotificationChannel("nomino_incoming_calls_v2") }
 
         val incomingChannel = NotificationChannel(
             CHANNEL_INCOMING_CALLS,
             "Incoming Calls",
             NotificationManager.IMPORTANCE_HIGH,
         ).apply {
-            description = "High-priority alerts for incoming Nomino voice calls using your device ringtone"
-            setSound(ringtoneUri, audioAttrs)
-            enableVibration(true)
-            vibrationPattern = longArrayOf(0, 500, 350, 500, 350)
+            description = "High-priority visual alerts for incoming Nomino calls (ringtone is played exclusively by the app)"
+            setSound(null, null)
+            enableVibration(false)
             lockscreenVisibility = Notification.VISIBILITY_PUBLIC
             setBypassDnd(true)
         }
@@ -107,6 +104,8 @@ class IncomingCallNotifier(private val context: Context) {
                 .setPriority(NotificationCompat.PRIORITY_MAX)
                 .setCategory(NotificationCompat.CATEGORY_CALL)
                 .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .setSilent(true)
+                .setSound(null)
                 .setOngoing(true)
                 .setAutoCancel(false)
                 .setContentIntent(fullScreenPi)
@@ -125,7 +124,7 @@ class IncomingCallNotifier(private val context: Context) {
     }
 
     companion object {
-        const val CHANNEL_INCOMING_CALLS = "nomino_incoming_calls_v2"
+        const val CHANNEL_INCOMING_CALLS = "nomino_incoming_calls_silent_v3"
         const val NOTIFICATION_ID_INCOMING = 4401
 
         fun isBatteryOptimizationIgnored(context: Context): Boolean {

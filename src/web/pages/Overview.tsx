@@ -1,9 +1,10 @@
 import { useState } from 'react'
 import { motion } from 'framer-motion'
-import { ArrowRight, ArrowUpCircle, ChevronRight, Gem, MoreVertical, Phone, Rocket } from 'lucide-react'
+import { ArrowRight, ArrowUpCircle, ChevronRight, Clock, Gem, MoreVertical, Phone, Rocket } from 'lucide-react'
 import { SILK } from '@/ui/motion'
 import { Count } from '@/web/parts/Count'
 import { VoicePass } from '@/web/parts/VoicePass'
+import { formatLiveDateTime, getTimeGreeting, useSyncedClock } from '@/web/time-sync'
 import type { ContactItem, SeriesByRange, WebCallRow, WebPage } from '@/web/types'
 
 export interface OverviewProps {
@@ -29,6 +30,7 @@ export interface OverviewProps {
   displayName?: string | null
   nominoId?: string
   rateLabel?: string
+  now?: Date
 }
 
 const AVATAR_TONES = [
@@ -89,6 +91,10 @@ export function Overview(p: OverviewProps) {
 
   const cleanHandle = p.handle ? `@${p.handle.replace(/^@/, '')}` : ''
   const greetingName = p.displayName?.trim() || cleanHandle
+  const fallbackClock = useSyncedClock(30_000)
+  const liveNow = p.now ?? fallbackClock
+  const timeGreeting = getTimeGreeting(liveNow)
+  const liveDateLabel = formatLiveDateTime(liveNow)
 
   function copyNominoId() {
     if (!p.nominoId) return
@@ -128,13 +134,21 @@ export function Overview(p: OverviewProps) {
       >
         <div>
           <h1 className="text-[28px] font-semibold leading-[1.15] tracking-[-0.025em] text-ink sm:text-[32px]">
-            Overview{greetingName && (
+            {timeGreeting}
+            {greetingName && (
               <>
                 , <span className="text-brand">{greetingName}</span>
               </>
             )}
           </h1>
-          <p className="mt-1 text-[13px] text-mute">Manage your voice calls and Arc USDC balance</p>
+          <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[13px] text-mute">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-[#e4e7ee] bg-white px-2.5 py-0.5 text-[12px] font-medium text-body tabular-nums">
+              <Clock size={12} strokeWidth={1.9} className="text-brand" />
+              {liveDateLabel}
+            </span>
+            <span className="hidden text-line sm:inline">·</span>
+            <span>Manage your voice calls and Arc USDC balance</span>
+          </div>
         </div>
 
         <div className="flex items-center gap-2.5 rounded-full border border-[#e4e7ee] bg-white px-3.5 py-2">

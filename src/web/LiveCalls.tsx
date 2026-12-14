@@ -476,6 +476,7 @@ export function LiveCallDock({ call, actions }: { call: WebCall; actions: Worksp
                   ? 'Connecting securely…'
                   : 'Calling…',
         peer: call.peerDisplayName || labelTarget(call.peer),
+        peerSub: call.peerDisplayName ? labelTarget(call.peer) : null,
         peerAvatarUrl: call.peerAvatarUrl ?? null,
         clock: duration(call.seconds),
         showClock: call.phase === 'active',

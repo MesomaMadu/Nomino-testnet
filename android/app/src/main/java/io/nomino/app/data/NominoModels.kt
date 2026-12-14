@@ -1,6 +1,11 @@
 package io.nomino.app.data
 
 import org.json.JSONObject
+import java.time.Instant
+import java.time.ZoneId
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 data class NominoAccount(
     val nominoId: String,
@@ -191,5 +196,39 @@ fun initialsOf(name: String): String {
         "${parts[0].first()}${parts[1].first()}".uppercase()
     } else {
         clean.take(2).uppercase()
+    }
+}
+
+fun liveTimeGreeting(now: ZonedDateTime = ZonedDateTime.now()): String = when (now.hour) {
+    in 5..11 -> "Good morning"
+    in 12..16 -> "Good afternoon"
+    in 17..21 -> "Good evening"
+    else -> "Good night"
+}
+
+fun formatLiveDateTime(now: ZonedDateTime = ZonedDateTime.now()): String {
+    val dateFmt = DateTimeFormatter.ofPattern("EEE, MMM d", Locale.getDefault())
+    val timeFmt = DateTimeFormatter.ofPattern("h:mm a", Locale.getDefault())
+    return "${now.format(dateFmt)} · ${now.format(timeFmt)}"
+}
+
+fun formatCallTimestamp(iso: String, now: ZonedDateTime = ZonedDateTime.now()): String {
+    val parsed = runCatching { Instant.parse(iso).atZone(ZoneId.systemDefault()) }.getOrNull()
+        ?: return ""
+    val timeFmt = DateTimeFormatter.ofPattern("h:mm a", Locale.getDefault())
+    val timePart = parsed.format(timeFmt)
+    val today = now.toLocalDate()
+    val callDate = parsed.toLocalDate()
+    return when {
+        callDate == today -> "Today · $timePart"
+        callDate == today.minusDays(1) -> "Yesterday · $timePart"
+        callDate.year == today.year -> {
+            val dayFmt = DateTimeFormatter.ofPattern("MMM d", Locale.getDefault())
+            "${parsed.format(dayFmt)} · $timePart"
+        }
+        else -> {
+            val fullFmt = DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.getDefault())
+            "${parsed.format(fullFmt)} · $timePart"
+        }
     }
 }

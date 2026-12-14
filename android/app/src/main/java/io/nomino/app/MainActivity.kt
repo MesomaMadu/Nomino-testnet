@@ -5,9 +5,12 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
+import android.hardware.biometrics.BiometricManager
+import android.hardware.biometrics.BiometricPrompt
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.CancellationSignal
 import android.util.Base64
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -33,6 +36,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -47,6 +51,7 @@ import io.nomino.app.audio.IncomingCallNotifier
 import io.nomino.app.data.OnboardingStep
 import io.nomino.app.ui.NominoViewModel
 import io.nomino.app.ui.screens.AccountReadyScreen
+import io.nomino.app.ui.screens.BiometricLockScreen
 import io.nomino.app.ui.screens.ChooseUsernameStepScreen
 import io.nomino.app.ui.screens.NativeWorkspaceScreen
 import io.nomino.app.ui.screens.PrivySignInStepScreen
@@ -68,6 +73,7 @@ class MainActivity : ComponentActivity() {
     private var pendingAudioAction: (() -> Unit)? = null
     private var backgroundAllowed by mutableStateOf(false)
     private var notificationsAllowed by mutableStateOf(false)
+    private var lastPausedAtMs: Long = 0L
 
     private val micPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission(),
@@ -102,6 +108,7 @@ class MainActivity : ComponentActivity() {
         )
         handleDeepLink(intent)
         refreshSystemPermissions()
+        viewModel.setBiometricAvailable(canUseBiometrics())
 
         setContent {
             NominoTheme {
@@ -199,44 +206,78 @@ class MainActivity : ComponentActivity() {
                         OnboardingStep.DASHBOARD -> {
                             val acc = state.account
                             if (acc != null) {
-                                NativeWorkspaceScreen(
-                                    state = state,
-                                    account = acc,
-                                    onSelectTab = viewModel::selectTab,
-                                    onRefreshAll = viewModel::refreshWorkspace,
-                                    onRefreshBalance = { viewModel.refreshBalance(userTriggered = true) },
-                                    onLockEscrow = viewModel::lockEscrowUsdc,
-                                    onReleaseEscrow = viewModel::releaseEscrowUsdc,
-                                    onPickProfilePhoto = { launchPhotoPicker() },
-                                    onDialQueryChange = viewModel::onDialQueryChange,
-                                    onClearDialLookup = viewModel::clearDialLookup,
-                                    onContactLookupChange = viewModel::onContactLookupChange,
-                                    onClearContactLookup = viewModel::clearContactLookup,
-                                    onStartCall = { target, peerName, peerAvatar, budget, isFree, rate ->
-                                        ensureMicPermission {
-                                            viewModel.startCall(target, peerName, peerAvatar, budget, isFree, rate)
-                                        }
-                                    },
-                                    onAcceptCall = {
-                                        ensureMicPermission { viewModel.acceptIncomingCall() }
-                                    },
-                                    onDeclineCall = viewModel::declineIncomingCall,
-                                    onToggleMute = viewModel::toggleMute,
-                                    onToggleSpeaker = viewModel::toggleSpeaker,
-                                    onEndCall = viewModel::endCall,
-                                    onDismissEndedCall = viewModel::dismissEndedCall,
-                                    onSaveProfile = viewModel::saveProfile,
-                                    onAddContact = viewModel::addContact,
-                                    onRemoveContact = viewModel::removeContact,
-                                    onOpenFaucet = { openCustomTab("https://faucet.circle.com") },
-                                    backgroundAllowed = backgroundAllowed,
-                                    notificationsAllowed = notificationsAllowed,
-                                    onRequestBackgroundPermission = { requestBackgroundPermission() },
-                                    onRequestNotificationPermission = { requestNotificationPermission() },
-                                    onReplayOnboarding = viewModel::replayOnboarding,
-                                    onSignOut = viewModel::signOut,
-                                    onClearToast = viewModel::clearToast,
-                                )
+                                if (state.biometricLocked) {
+                                    LaunchedEffect(acc.nominoId) {
+                                        promptBiometricAuth(
+                                            title = "Unlock Nomino",
+                                            subtitle = "Verify with fingerprint or face to continue",
+                                            onSuccess = { viewModel.unlockBiometrics() },
+                                        )
+                                    }
+                                    BiometricLockScreen(
+                                        account = acc,
+                                        onUnlockClick = {
+                                            promptBiometricAuth(
+                                                title = "Unlock Nomino",
+                                                subtitle = "Verify with fingerprint or face to continue",
+                                                onSuccess = { viewModel.unlockBiometrics() },
+                                            )
+                                        },
+                                        onSignOut = viewModel::signOut,
+                                    )
+                                } else {
+                                    NativeWorkspaceScreen(
+                                        state = state,
+                                        account = acc,
+                                        onSelectTab = viewModel::selectTab,
+                                        onRefreshAll = viewModel::refreshWorkspace,
+                                        onRefreshBalance = { viewModel.refreshBalance(userTriggered = true) },
+                                        onLockEscrow = viewModel::lockEscrowUsdc,
+                                        onReleaseEscrow = viewModel::releaseEscrowUsdc,
+                                        onPickProfilePhoto = { launchPhotoPicker() },
+                                        onDialQueryChange = viewModel::onDialQueryChange,
+                                        onClearDialLookup = viewModel::clearDialLookup,
+                                        onContactLookupChange = viewModel::onContactLookupChange,
+                                        onClearContactLookup = viewModel::clearContactLookup,
+                                        onStartCall = { target, peerName, peerAvatar, budget, isFree, rate ->
+                                            ensureMicPermission {
+                                                viewModel.startCall(target, peerName, peerAvatar, budget, isFree, rate)
+                                            }
+                                        },
+                                        onAcceptCall = {
+                                            ensureMicPermission { viewModel.acceptIncomingCall() }
+                                        },
+                                        onDeclineCall = viewModel::declineIncomingCall,
+                                        onToggleMute = viewModel::toggleMute,
+                                        onToggleSpeaker = viewModel::toggleSpeaker,
+                                        onEndCall = viewModel::endCall,
+                                        onDismissEndedCall = viewModel::dismissEndedCall,
+                                        onSaveProfile = viewModel::saveProfile,
+                                        onAddContact = viewModel::addContact,
+                                        onRemoveContact = viewModel::removeContact,
+                                        onOpenFaucet = { openCustomTab("https://faucet.circle.com") },
+                                        backgroundAllowed = backgroundAllowed,
+                                        notificationsAllowed = notificationsAllowed,
+                                        biometricAvailable = state.biometricAvailable,
+                                        biometricEnabled = state.biometricEnabled,
+                                        onToggleBiometrics = { enable ->
+                                            if (enable) {
+                                                promptBiometricAuth(
+                                                    title = "Enable biometric lock",
+                                                    subtitle = "Confirm fingerprint or face unlock for Nomino",
+                                                    onSuccess = { viewModel.setBiometricEnabled(true) },
+                                                )
+                                            } else {
+                                                viewModel.setBiometricEnabled(false)
+                                            }
+                                        },
+                                        onRequestBackgroundPermission = { requestBackgroundPermission() },
+                                        onRequestNotificationPermission = { requestNotificationPermission() },
+                                        onReplayOnboarding = viewModel::replayOnboarding,
+                                        onSignOut = viewModel::signOut,
+                                        onClearToast = viewModel::clearToast,
+                                    )
+                                }
                             }
                         }
                     }
@@ -245,9 +286,53 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onPause() {
+        super.onPause()
+        lastPausedAtMs = System.currentTimeMillis()
+    }
+
     override fun onResume() {
         super.onResume()
         refreshSystemPermissions()
+        viewModel.setBiometricAvailable(canUseBiometrics())
+        if (lastPausedAtMs > 0L && System.currentTimeMillis() - lastPausedAtMs > 45_000L) {
+            viewModel.lockIfBiometricsEnabled()
+        }
+    }
+
+    private fun canUseBiometrics(): Boolean {
+        val manager = getSystemService(BiometricManager::class.java) ?: return false
+        val authenticators =
+            BiometricManager.Authenticators.BIOMETRIC_STRONG or
+                BiometricManager.Authenticators.BIOMETRIC_WEAK or
+                BiometricManager.Authenticators.DEVICE_CREDENTIAL
+        return manager.canAuthenticate(authenticators) == BiometricManager.BIOMETRIC_SUCCESS
+    }
+
+    private fun promptBiometricAuth(
+        title: String,
+        subtitle: String,
+        onSuccess: () -> Unit,
+    ) {
+        if (!canUseBiometrics()) return
+        val authenticators =
+            BiometricManager.Authenticators.BIOMETRIC_STRONG or
+                BiometricManager.Authenticators.BIOMETRIC_WEAK or
+                BiometricManager.Authenticators.DEVICE_CREDENTIAL
+        val prompt = BiometricPrompt.Builder(this)
+            .setTitle(title)
+            .setSubtitle(subtitle)
+            .setAllowedAuthenticators(authenticators)
+            .build()
+        prompt.authenticate(
+            CancellationSignal(),
+            mainExecutor,
+            object : BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult?) {
+                    onSuccess()
+                }
+            },
+        )
     }
 
     override fun onNewIntent(intent: Intent) {

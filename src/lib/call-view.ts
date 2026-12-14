@@ -28,6 +28,7 @@ export interface CallDescription {
   phase: ActivePhase
   phaseLabel: string
   peer: string
+  peerSub?: string | null
   peerAvatarUrl?: string | null
   step: string | null
   clock: string

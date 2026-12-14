@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -36,6 +37,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -54,6 +57,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Lock
@@ -77,6 +81,8 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -90,14 +96,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -110,8 +121,15 @@ import io.nomino.app.data.NominoAccount
 import io.nomino.app.data.NominoContact
 import io.nomino.app.data.NominoRecent
 import io.nomino.app.data.NominoTab
+import io.nomino.app.data.formatCallTimestamp
 import io.nomino.app.data.formatDuration
+import io.nomino.app.data.formatLiveDateTime
+import io.nomino.app.data.liveTimeGreeting
 import io.nomino.app.data.shortAddress
+import java.time.ZonedDateTime
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 import io.nomino.app.ui.NominoUiState
 import io.nomino.app.ui.theme.NominoBad
 import io.nomino.app.ui.theme.NominoBadSoft
@@ -167,6 +185,9 @@ fun NativeWorkspaceScreen(
     onOpenFaucet: () -> Unit,
     backgroundAllowed: Boolean,
     notificationsAllowed: Boolean,
+    biometricAvailable: Boolean,
+    biometricEnabled: Boolean,
+    onToggleBiometrics: (Boolean) -> Unit,
     onRequestBackgroundPermission: () -> Unit,
     onRequestNotificationPermission: () -> Unit,
     onReplayOnboarding: () -> Unit,
@@ -280,7 +301,8 @@ fun NativeWorkspaceScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(horizontal = 6.dp),
+                            .padding(horizontal = 6.dp)
+                            .selectableGroup(),
                         horizontalArrangement = Arrangement.SpaceEvenly,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -368,6 +390,9 @@ fun NativeWorkspaceScreen(
                     account = account,
                     backgroundAllowed = backgroundAllowed,
                     notificationsAllowed = notificationsAllowed,
+                    biometricAvailable = biometricAvailable,
+                    biometricEnabled = biometricEnabled,
+                    onToggleBiometrics = onToggleBiometrics,
                     onRequestBackgroundPermission = onRequestBackgroundPermission,
                     onRequestNotificationPermission = onRequestNotificationPermission,
                     onPickProfilePhoto = onPickProfilePhoto,
@@ -466,25 +491,25 @@ private fun DockIcon(
     selected: Boolean,
     onClick: () -> Unit,
 ) {
-    val activeScale by animateFloatAsState(
-        targetValue = if (selected) 1.04f else 0.96f,
-        animationSpec = tween(durationMillis = 460, easing = SilkEasing),
-        label = "dock_active_scale",
+    val selectionProgress by animateFloatAsState(
+        targetValue = if (selected) 1f else 0f,
+        animationSpec = tween(durationMillis = 220, easing = SilkEasing),
+        label = "dock_selection",
     )
     Box(
         modifier = Modifier
             .size(48.dp)
-            .scale(activeScale)
-            .clip(CircleShape)
-            .background(if (selected) Color.White else Color.Transparent)
-            .silkClickable(pressedScale = 0.88f, onClick = onClick),
+            .background(NominoCobaltDeep.copy(alpha = selectionProgress), CircleShape)
+            .selectable(selected = selected, role = Role.Tab, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
             imageVector = icon,
             contentDescription = label,
-            tint = if (selected) NominoInk else Color(0xFFB8C0CE),
-            modifier = Modifier.size(22.dp),
+            tint = Color.White,
+            modifier = Modifier
+                .size(22.dp)
+                .offset(y = (-3f * selectionProgress).dp),
         )
     }
 }
@@ -538,6 +563,13 @@ private fun OverviewTab(
     val freeCalls = state.recents.count { it.amountUsdc <= 0.0 }
     val freePct = if (totalCalls > 0) ((freeCalls * 100) / totalCalls) else 100
     var bgBannerDismissed by remember { mutableStateOf(false) }
+    var now by remember { mutableStateOf(ZonedDateTime.now()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(30_000L)
+            now = ZonedDateTime.now()
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -548,7 +580,7 @@ private fun OverviewTab(
             .padding(top = 14.dp, bottom = 120.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        // Header: tapping @handle OR avatar opens Account, Copy ID & Settings!
+        // Header: live time-of-day greeting + local date/time + tapping opens Account, Copy ID & Settings
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -558,24 +590,29 @@ private fun OverviewTab(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier
+                    .weight(1f)
                     .clip(RoundedCornerShape(14.dp))
                     .clickable(onClick = onOpenAccountSheet)
                     .padding(end = 6.dp),
             ) {
                 NominoLogoMark(size = 38.dp, cornerRadius = 11.dp)
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Overview",
+                        text = "${liveTimeGreeting(now)}, ${account.displayTitle}",
                         color = NominoInk,
-                        fontSize = 21.sp,
+                        fontSize = 19.sp,
                         fontWeight = FontWeight.Bold,
-                        letterSpacing = (-0.5).sp,
+                        letterSpacing = (-0.4).sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        text = account.handleLabel,
+                        text = "${formatLiveDateTime(now)} · ${account.handleLabel}",
                         color = NominoBrand,
-                        fontSize = 13.sp,
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
@@ -836,7 +873,7 @@ private fun OverviewTab(
                 } else {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         state.recents.take(7).forEach { recent ->
-                            RecentCallRow(recent = recent, onCallBack = { onOpenDial(recent.peer) })
+                            RecentCallRow(recent = recent, now = now, onCallBack = { onOpenDial(recent.peer) })
                         }
                     }
                 }
@@ -1173,12 +1210,23 @@ private fun LegendRow(dotColor: Color, text: String) {
 @Composable
 private fun RecentCallRow(
     recent: NominoRecent,
+    now: ZonedDateTime = ZonedDateTime.now(),
     onCallBack: () -> Unit,
 ) {
     val dirIcon = when (recent.kind) {
         "incoming" -> Icons.AutoMirrored.Rounded.CallReceived
         "outgoing" -> Icons.AutoMirrored.Rounded.CallMade
         else -> Icons.AutoMirrored.Rounded.CallMissed
+    }
+    val whenLabel = formatCallTimestamp(recent.at, now)
+    val metaLine = buildString {
+        if (whenLabel.isNotBlank()) {
+            append(whenLabel)
+            append(" · ")
+        }
+        append(formatDuration(recent.seconds))
+        append(" · ")
+        append(recent.kind.replaceFirstChar { it.uppercase() })
     }
     Row(
         modifier = Modifier
@@ -1215,9 +1263,11 @@ private fun RecentCallRow(
                     modifier = Modifier.size(13.dp),
                 )
                 Text(
-                    text = "${recent.kind.replaceFirstChar { it.uppercase() }} · ${formatDuration(recent.seconds)}",
+                    text = metaLine,
                     color = NominoMute,
-                    fontSize = 12.sp,
+                    fontSize = 11.5.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -1239,6 +1289,13 @@ private fun CallsTab(
 ) {
     var query by remember { mutableStateOf("") }
     var filter by remember { mutableStateOf("all") }
+    var now by remember { mutableStateOf(ZonedDateTime.now()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(30_000L)
+            now = ZonedDateTime.now()
+        }
+    }
     val filtered = remember(recents, query, filter) {
         recents.filter { r ->
             (filter == "all" || r.kind == filter) &&
@@ -1321,7 +1378,7 @@ private fun CallsTab(
         } else {
             LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 items(filtered, key = { it.id }) { item ->
-                    RecentCallRow(recent = item, onCallBack = { onCallBack(item) })
+                    RecentCallRow(recent = item, now = now, onCallBack = { onCallBack(item) })
                 }
             }
         }
@@ -1662,6 +1719,9 @@ private fun AccountSettingsSheetContent(
     account: NominoAccount,
     backgroundAllowed: Boolean,
     notificationsAllowed: Boolean,
+    biometricAvailable: Boolean,
+    biometricEnabled: Boolean,
+    onToggleBiometrics: (Boolean) -> Unit,
     onRequestBackgroundPermission: () -> Unit,
     onRequestNotificationPermission: () -> Unit,
     onPickProfilePhoto: () -> Unit,
@@ -1852,7 +1912,69 @@ private fun AccountSettingsSheetContent(
             }
         }
 
-        // Settings Section (Display name, Save, Onboarding preview, Sign out with "Are you sure?")
+        // Optional Biometric Lock for already-registered users
+        Text("Security", color = NominoMute, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+
+        Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = NominoCanvas,
+            border = BorderStroke(1.dp, NominoBorder),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (biometricEnabled) NominoMintSoft else NominoSurface),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Fingerprint,
+                            contentDescription = null,
+                            tint = if (biometricEnabled) NominoGood else NominoInk,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Biometric lock", color = NominoInk, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            text = when {
+                                !biometricAvailable -> "Set up fingerprint or face unlock in device settings"
+                                biometricEnabled -> "Fingerprint or face unlock required on launch"
+                                else -> "Optional fingerprint or face unlock when opening Nomino"
+                            },
+                            color = if (biometricEnabled) NominoGood else NominoMute,
+                            fontSize = 11.5.sp,
+                        )
+                    }
+                }
+                Switch(
+                    checked = biometricEnabled,
+                    onCheckedChange = { onToggleBiometrics(it) },
+                    enabled = biometricAvailable,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Color.White,
+                        checkedTrackColor = NominoInk,
+                        uncheckedThumbColor = Color.White,
+                        uncheckedTrackColor = NominoBorder,
+                    ),
+                )
+            }
+        }
+
+        // Settings Section (Display name, Save, Sign out with "Are you sure?")
         Text("Settings", color = NominoMute, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
 
         OutlinedTextField(
@@ -2476,8 +2598,87 @@ private fun DialSheetContent(
 }
 
 /**
- * Full-Screen Real Calling / Incoming Ringing / Active WebRTC Call Overlay.
- * Displays peer's real synced profile photo and NEVER counts seconds until phase == "active"!
+ * Optional Biometric Unlock Gate shown on launch ONLY when an already-registered user
+ * opted into Biometric Lock in Settings.
+ */
+@Composable
+fun BiometricLockScreen(
+    account: NominoAccount,
+    onUnlockClick: () -> Unit,
+    onSignOut: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(NominoInk)
+            .statusBarsPadding()
+            .navigationBarsPadding(),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 28.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            NominoLogoMark(size = 56.dp, cornerRadius = 16.dp)
+            Spacer(Modifier.height(4.dp))
+            PeerAvatar(
+                name = account.displayTitle,
+                avatarUrl = account.avatarUrl,
+                size = 76.dp,
+                ringColor = Color.White.copy(alpha = 0.22f),
+            )
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    text = account.displayTitle,
+                    color = Color.White,
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "Verify with biometrics to open Nomino",
+                    color = Color.White.copy(alpha = 0.65f),
+                    fontSize = 13.5.sp,
+                )
+            }
+            Spacer(Modifier.height(12.dp))
+            Button(
+                onClick = onUnlockClick,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(54.dp),
+                shape = CircleShape,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color.White,
+                    contentColor = NominoInk,
+                ),
+            ) {
+                Icon(Icons.Rounded.Fingerprint, contentDescription = null, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Unlock with biometrics", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            }
+            OutlinedButton(
+                onClick = onSignOut,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp),
+                shape = CircleShape,
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White.copy(alpha = 0.78f)),
+            ) {
+                Text("Sign out", fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            }
+        }
+    }
+}
+
+/**
+ * Unslopped Full-Screen WhatsApp-Style Caller UI with fluid Nomino-palette liquid silk
+ * background motion (#141923 obsidian ink, #2563EB cobalt, #3B82F6 focus blue, #3FD6A6 mint).
+ * Zero concentric pulse rings around the avatar; NEVER counts seconds until phase == "active".
  */
 @Composable
 private fun LiveCallOverlay(
@@ -2490,21 +2691,33 @@ private fun LiveCallOverlay(
     onCallAgain: () -> Unit,
     onDismissEnded: () -> Unit,
 ) {
-    val infinite = rememberInfiniteTransition(label = "call_sonar")
-    val pulseScale by infinite.animateFloat(
-        initialValue = 1.0f,
-        targetValue = 1.48f,
-        animationSpec = infiniteRepeatable(tween(2200, easing = SilkEasing), RepeatMode.Restart),
-        label = "pulse_scale",
+    val infinite = rememberInfiniteTransition(label = "nomino_call_silk")
+    val flowPhase by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = (2.0 * PI).toFloat(),
+        animationSpec = infiniteRepeatable(
+            tween(durationMillis = 7600, easing = LinearEasing),
+            RepeatMode.Restart,
+        ),
+        label = "silk_flow",
     )
-    val pulseAlpha by infinite.animateFloat(
-        initialValue = 0.55f,
-        targetValue = 0.0f,
-        animationSpec = infiniteRepeatable(tween(2200, easing = SilkEasing), RepeatMode.Restart),
-        label = "pulse_alpha",
+    val driftPhase by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = (2.0 * PI).toFloat(),
+        animationSpec = infiniteRepeatable(
+            tween(durationMillis = 12800, easing = LinearEasing),
+            RepeatMode.Restart,
+        ),
+        label = "silk_drift",
+    )
+    val wavePhase by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = (2.0 * PI).toFloat(),
+        animationSpec = infiniteRepeatable(tween(1550, easing = LinearEasing), RepeatMode.Restart),
+        label = "voice_wave",
     )
 
-    val phaseTitle = when {
+    val statusText = when {
         call.phase == "ended" -> when (call.reason) {
             "completed" -> "Call ended"
             "declined" -> "Call declined"
@@ -2512,39 +2725,308 @@ private fun LiveCallOverlay(
             "cancelled" -> "Call cancelled"
             else -> "Call ended"
         }
-        call.isIncomingRinging -> "Incoming call"
-        call.phase == "ringing" -> "Ringing…"
-        call.phase == "connecting" -> "Connecting…"
-        call.phase == "active" -> "Connected · Encrypted"
-        else -> "Calling…"
+        call.isLiveAudio -> formatDuration(call.seconds)
+        call.isIncomingRinging -> "Incoming voice call"
+        call.phase == "ringing" -> "Ringing"
+        call.phase == "connecting" -> "Connecting audio"
+        else -> "Calling"
     }
+
+    val nominoDeep = Color(0xFF070E1F)
+    val nominoBlue = Color(0xFF2563EB)
+    val nominoFocus = Color(0xFF3B82F6)
+    val nominoSky = Color(0xFF60A5FA)
+    val nominoMint = Color(0xFF3FD6A6)
+    val nominoMintBright = Color(0xFFA7F3D0)
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
-                    listOf(NominoCobaltDeep, ObsidianSurface, ObsidianBg),
+                    listOf(Color(0xFF09142B), nominoDeep, Color(0xFF050812)),
+                ),
+            ),
+    ) {
+        // Razor-sharp additive-blended liquid-silk waves in Nomino's palette (120fps Compose Canvas)
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            val energy = if (call.isIncomingRinging) 1.18f else if (call.isLiveAudio) 1.08f else 0.96f
+
+            // Orbiting studio lights (cobalt + mint) with Screen blend
+            val g1x = w * (0.26f + 0.22f * sin(driftPhase))
+            val g1y = h * (0.24f + 0.09f * cos(driftPhase))
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        (if (call.isIncomingRinging) nominoMint else nominoBlue).copy(alpha = 0.48f),
+                        nominoFocus.copy(alpha = 0.18f),
+                        Color.Transparent,
+                    ),
+                    center = Offset(g1x, g1y),
+                    radius = maxOf(w, h) * 0.64f,
+                ),
+                radius = maxOf(w, h) * 0.64f,
+                center = Offset(g1x, g1y),
+                blendMode = BlendMode.Screen,
+            )
+
+            val g2x = w * (0.74f + 0.20f * cos(driftPhase))
+            val g2y = h * (0.64f + 0.11f * sin(driftPhase))
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        (if (call.isLiveAudio || call.isIncomingRinging) nominoMint else nominoFocus).copy(alpha = 0.44f),
+                        nominoBlue.copy(alpha = 0.16f),
+                        Color.Transparent,
+                    ),
+                    center = Offset(g2x, g2y),
+                    radius = maxOf(w, h) * 0.60f,
+                ),
+                radius = maxOf(w, h) * 0.60f,
+                center = Offset(g2x, g2y),
+                blendMode = BlendMode.Screen,
+            )
+
+            // 5 sharp continuous travelling silk ribbons with dual-pass specular crest lighting
+            if (call.phase != "ended") {
+                data class SilkWave(
+                    val yFrac: Float,
+                    val thickness: Float,
+                    val amp1: Float,
+                    val amp2: Float,
+                    val freq1: Float,
+                    val freq2: Float,
+                    val speed1: Float,
+                    val speed2: Float,
+                    val phaseOff: Float,
+                    val topColor: Color,
+                    val midColor: Color,
+                    val crestMain: Color,
+                    val crestGlow: Color,
+                )
+
+                val waves = listOf(
+                    SilkWave(
+                        yFrac = 0.34f,
+                        thickness = 120.dp.toPx(),
+                        amp1 = 22.dp.toPx(),
+                        amp2 = 10.dp.toPx(),
+                        freq1 = 1.4f,
+                        freq2 = 2.7f,
+                        speed1 = 1f,
+                        speed2 = -2f,
+                        phaseOff = 0.0f,
+                        topColor = (if (call.isIncomingRinging) nominoMint else nominoBlue).copy(alpha = 0.42f),
+                        midColor = nominoBlue.copy(alpha = 0.16f),
+                        crestMain = (if (call.isIncomingRinging) nominoMintBright else nominoSky).copy(alpha = 0.90f),
+                        crestGlow = (if (call.isIncomingRinging) nominoMint else nominoFocus).copy(alpha = 0.42f),
+                    ),
+                    SilkWave(
+                        yFrac = 0.45f,
+                        thickness = 145.dp.toPx(),
+                        amp1 = 26.dp.toPx(),
+                        amp2 = 12.dp.toPx(),
+                        freq1 = 1.7f,
+                        freq2 = 3.1f,
+                        speed1 = 2f,
+                        speed2 = 1f,
+                        phaseOff = 1.85f,
+                        topColor = nominoBlue.copy(alpha = 0.48f),
+                        midColor = nominoMint.copy(alpha = 0.22f),
+                        crestMain = nominoMint.copy(alpha = 0.95f),
+                        crestGlow = nominoMint.copy(alpha = 0.46f),
+                    ),
+                    SilkWave(
+                        yFrac = 0.56f,
+                        thickness = 135.dp.toPx(),
+                        amp1 = 23.dp.toPx(),
+                        amp2 = 10.dp.toPx(),
+                        freq1 = 1.95f,
+                        freq2 = 3.5f,
+                        speed1 = -1f,
+                        speed2 = 2f,
+                        phaseOff = 3.45f,
+                        topColor = (if (call.isLiveAudio || call.isIncomingRinging) nominoMint else nominoFocus).copy(alpha = 0.44f),
+                        midColor = nominoBlue.copy(alpha = 0.18f),
+                        crestMain = (if (call.isLiveAudio || call.isIncomingRinging) nominoMintBright else nominoSky).copy(alpha = 0.94f),
+                        crestGlow = (if (call.isLiveAudio || call.isIncomingRinging) nominoMint else nominoFocus).copy(alpha = 0.46f),
+                    ),
+                    SilkWave(
+                        yFrac = 0.68f,
+                        thickness = 145.dp.toPx(),
+                        amp1 = 19.dp.toPx(),
+                        amp2 = 9.dp.toPx(),
+                        freq1 = 1.5f,
+                        freq2 = 2.9f,
+                        speed1 = 2f,
+                        speed2 = -1f,
+                        phaseOff = 5.1f,
+                        topColor = Color(0xFF1D4ED8).copy(alpha = 0.46f),
+                        midColor = nominoFocus.copy(alpha = 0.14f),
+                        crestMain = nominoSky.copy(alpha = 0.86f),
+                        crestGlow = nominoBlue.copy(alpha = 0.44f),
+                    ),
+                    SilkWave(
+                        yFrac = 0.79f,
+                        thickness = 120.dp.toPx(),
+                        amp1 = 15.dp.toPx(),
+                        amp2 = 7.dp.toPx(),
+                        freq1 = 1.8f,
+                        freq2 = 3.3f,
+                        speed1 = -1f,
+                        speed2 = 1f,
+                        phaseOff = 2.6f,
+                        topColor = nominoMint.copy(alpha = 0.32f),
+                        midColor = nominoBlue.copy(alpha = 0.12f),
+                        crestMain = nominoMintBright.copy(alpha = 0.80f),
+                        crestGlow = nominoMint.copy(alpha = 0.34f),
+                    ),
+                )
+
+                val steps = 64
+                for (wave in waves) {
+                    val baseY = h * wave.yFrac
+                    val xs = FloatArray(steps + 1)
+                    val ys = FloatArray(steps + 1)
+                    for (i in 0..steps) {
+                        val u = i.toFloat() / steps.toFloat()
+                        val x = -w * 0.04f + u * (w * 1.08f)
+                        val a = u * (2.0 * PI).toFloat()
+                        val dy = (
+                            sin(a * wave.freq1 - flowPhase * wave.speed1 + wave.phaseOff) * wave.amp1 +
+                                cos(a * wave.freq2 + flowPhase * wave.speed2 + wave.phaseOff * 1.35f) * wave.amp2
+                            ) * energy
+                        xs[i] = x
+                        ys[i] = baseY + dy
+                    }
+
+                    val crestPath = Path().apply {
+                        moveTo(xs[0], ys[0])
+                        for (i in 1 until steps) {
+                            val xc = (xs[i] + xs[i + 1]) * 0.5f
+                            val yc = (ys[i] + ys[i + 1]) * 0.5f
+                            quadraticTo(xs[i], ys[i], xc, yc)
+                        }
+                        lineTo(xs[steps], ys[steps])
+                    }
+
+                    val fillPath = Path().apply {
+                        addPath(crestPath)
+                        lineTo(w * 1.06f, baseY + wave.thickness + 80.dp.toPx())
+                        lineTo(-w * 0.06f, baseY + wave.thickness + 80.dp.toPx())
+                        close()
+                    }
+
+                    drawPath(
+                        path = fillPath,
+                        brush = Brush.linearGradient(
+                            colors = listOf(wave.topColor, wave.midColor, Color.Transparent),
+                            start = Offset(0f, baseY - 36.dp.toPx()),
+                            end = Offset(w * 0.25f, baseY + wave.thickness + 40.dp.toPx()),
+                        ),
+                        blendMode = BlendMode.Screen,
+                    )
+                    // Soft luminous silk rim bloom
+                    drawPath(
+                        path = crestPath,
+                        brush = Brush.horizontalGradient(
+                            colors = listOf(
+                                nominoBlue.copy(alpha = 0.08f),
+                                wave.crestGlow,
+                                nominoMint.copy(alpha = 0.42f),
+                                nominoBlue.copy(alpha = 0.08f),
+                            ),
+                        ),
+                        style = Stroke(width = 5.5.dp.toPx(), cap = StrokeCap.Round),
+                        blendMode = BlendMode.Plus,
+                    )
+                    // Razor-sharp specular highlight filament
+                    drawPath(
+                        path = crestPath,
+                        brush = Brush.horizontalGradient(
+                            colors = listOf(
+                                nominoBlue.copy(alpha = 0.18f),
+                                wave.crestMain,
+                                Color(0xFFE0F7F0).copy(alpha = 0.94f),
+                                wave.crestMain,
+                                nominoMint.copy(alpha = 0.18f),
+                            ),
+                        ),
+                        style = Stroke(width = 1.45.dp.toPx(), cap = StrokeCap.Round),
+                        blendMode = BlendMode.Plus,
+                    )
+                }
+            }
+
+            // Subtle top/bottom contrast frame (keeps mid-waves vibrant and sharp)
+            drawRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        Color(0xFF050812).copy(alpha = 0.34f),
+                        Color.Transparent,
+                        Color.Transparent,
+                        Color(0xFF050812).copy(alpha = 0.52f),
+                    ),
                 ),
             )
-            .statusBarsPadding()
-            .navigationBarsPadding(),
-    ) {
+        }
+
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 24.dp, vertical = 28.dp),
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(horizontal = 24.dp, vertical = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
-            // Top badge
-            Surface(
-                shape = CircleShape,
-                color = Color.White.copy(alpha = 0.14f),
-                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.2f)),
+            // WhatsApp Top Section: Quiet Encryption Label + Centered Peer Identity & Timer
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.fillMaxWidth(),
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Lock,
+                        contentDescription = null,
+                        tint = nominoMint,
+                        modifier = Modifier.size(13.dp),
+                    )
+                    Text(
+                        text = "End-to-end encrypted",
+                        color = Color.White.copy(alpha = 0.72f),
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Normal,
+                    )
+                }
+
+                Spacer(Modifier.height(24.dp))
+
+                Text(
+                    text = call.peerLabel,
+                    color = Color.White,
+                    fontSize = 28.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = (-0.5).sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = call.peerIdFormatted,
+                    color = Color.White.copy(alpha = 0.60f),
+                    fontSize = 13.5.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Normal,
+                )
+                Spacer(Modifier.height(10.dp))
+
+                Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
@@ -2552,73 +3034,83 @@ private fun LiveCallOverlay(
                         modifier = Modifier
                             .size(8.dp)
                             .clip(CircleShape)
-                            .background(if (call.isLiveAudio) NominoMint else Color.White),
+                            .background(if (call.isLiveAudio || call.isIncomingRinging) nominoMint else nominoFocus),
                     )
-                    Text(phaseTitle, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        text = statusText,
+                        color = if (call.isLiveAudio) nominoMint else Color.White.copy(alpha = 0.86f),
+                        fontSize = if (call.isLiveAudio) 20.sp else 15.sp,
+                        fontFamily = if (call.isLiveAudio) FontFamily.Monospace else FontFamily.Default,
+                        fontWeight = FontWeight.Medium,
+                    )
                 }
             }
 
-            // Center Peer Avatar with Acoustic Sonar Ring + Live Status (NO fake timer before active!)
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            // Center Stage: Clean Circular Avatar (NO concentric pulse rings!) + Live Equalizer
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
                 Box(
-                    modifier = Modifier.size(164.dp),
+                    modifier = Modifier
+                        .size(132.dp)
+                        .clip(CircleShape)
+                        .border(1.5.dp, Color.White.copy(alpha = 0.22f), CircleShape)
+                        .padding(4.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    if (call.phase != "ended") {
-                        Box(
-                            modifier = Modifier
-                                .size(116.dp)
-                                .scale(pulseScale)
-                                .clip(CircleShape)
-                                .border(2.dp, NominoMint.copy(alpha = pulseAlpha), CircleShape),
-                        )
-                    }
                     PeerAvatar(
                         name = call.peerLabel,
                         avatarUrl = call.peerAvatarUrl,
-                        size = 112.dp,
-                        ringColor = if (call.isLiveAudio) NominoMint else Color.White.copy(alpha = 0.45f),
+                        size = 122.dp,
+                        ringColor = Color.Transparent,
                     )
                 }
 
-                Spacer(Modifier.height(22.dp))
-                Text(
-                    text = call.peerLabel,
-                    color = Color.White,
-                    fontSize = 28.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = (-0.5).sp,
-                )
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = call.peerIdFormatted,
-                    color = Color.White.copy(alpha = 0.72f),
-                    fontSize = 15.sp,
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Medium,
-                    letterSpacing = 0.6.sp,
-                )
-
-                if (call.isLiveAudio || call.phase == "ended") {
-                    Spacer(Modifier.height(14.dp))
-                    Text(
-                        text = formatDuration(call.seconds),
-                        color = NominoMint,
-                        fontSize = 40.sp,
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.Bold,
-                    )
+                if (call.phase != "ended") {
+                    Spacer(Modifier.height(22.dp))
+                    Row(
+                        modifier = Modifier.height(30.dp),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        val activeWave = call.isLiveAudio || call.isIncomingRinging
+                        val offsets = listOf(0.0f, 0.9f, 1.8f, 2.7f, 3.6f, 4.5f, 5.4f)
+                        offsets.forEachIndexed { idx, phaseOff ->
+                            val factor = ((sin(wavePhase + phaseOff) + 1f) * 0.5f)
+                            val barH = if (activeWave) {
+                                val peak = if (idx == 2 || idx == 3 || idx == 4) 26f else 18f
+                                6f + factor * (peak - 6f)
+                            } else {
+                                5f + factor * 5f
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .width(3.5.dp)
+                                    .height(barH.dp)
+                                    .clip(CircleShape)
+                                    .background(nominoMint.copy(alpha = if (activeWave) 0.92f else 0.6f)),
+                            )
+                        }
+                    }
                 }
 
                 // Post-call settlement summary shown to BOTH caller and callee ONLY after the call ends
                 if (call.phase == "ended") {
-                    Spacer(Modifier.height(24.dp))
+                    Spacer(Modifier.height(16.dp))
+                    Text(
+                        text = formatDuration(call.seconds),
+                        color = nominoMint,
+                        fontSize = 32.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Spacer(Modifier.height(16.dp))
                     Text(
                         text = if (call.direction == "outgoing") "Caller summary" else "Callee summary",
-                        color = Color.White.copy(alpha = 0.65f),
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        letterSpacing = 0.5.sp,
+                        color = Color.White.copy(alpha = 0.62f),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
                     )
                     Spacer(Modifier.height(10.dp))
                     Row(
@@ -2626,17 +3118,17 @@ private fun LiveCallOverlay(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         CallMetricTile(
-                            label = "RATE",
+                            label = "Rate",
                             value = if (call.isFreeContact) "Free" else String.format("$%.5f/m", (call.ratePerSecond * 60.0) / 1_000_000.0),
                             modifier = Modifier.weight(1f),
                         )
                         CallMetricTile(
-                            label = if (call.direction == "outgoing") "PAID" else "EARNED",
+                            label = if (call.direction == "outgoing") "Paid" else "Earned",
                             value = if (call.isFreeContact) "$0.00" else String.format("$%.5f", call.owedUsdc),
                             modifier = Modifier.weight(1f),
                         )
                         CallMetricTile(
-                            label = if (call.direction == "outgoing") "ESCROW" else "SETTLED",
+                            label = if (call.direction == "outgoing") "Escrow" else "Settled",
                             value = if (call.isFreeContact) {
                                 "Free"
                             } else if (call.direction == "outgoing") {
@@ -2650,106 +3142,146 @@ private fun LiveCallOverlay(
                 }
             }
 
-            // Bottom Tactile Controls
-            when {
-                call.phase == "ended" -> {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Button(
-                            onClick = onDismissEnded,
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(56.dp),
-                            shape = CircleShape,
-                            colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = NominoInk),
-                        ) {
-                            Text("Done", fontSize = 15.5.sp, fontWeight = FontWeight.Bold)
-                        }
-                        Button(
-                            onClick = onCallAgain,
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(56.dp),
-                            shape = CircleShape,
-                            colors = ButtonDefaults.buttonColors(containerColor = NominoMint, contentColor = Color(0xFF0A261B)),
-                        ) {
-                            Icon(Icons.Rounded.Call, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(7.dp))
-                            Text("Call again", fontSize = 15.5.sp, fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
-
-                call.isIncomingRinging -> {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
-                    ) {
-                        Button(
-                            onClick = onDecline,
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(58.dp),
-                            shape = CircleShape,
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEF4444), contentColor = Color.White),
-                        ) {
-                            Icon(Icons.Rounded.CallEnd, contentDescription = null)
-                            Spacer(Modifier.width(8.dp))
-                            Text("Decline", fontSize = 15.5.sp, fontWeight = FontWeight.SemiBold)
-                        }
-                        Button(
-                            onClick = onAccept,
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(58.dp),
-                            shape = CircleShape,
-                            colors = ButtonDefaults.buttonColors(containerColor = NominoMint, contentColor = Color(0xFF0A261B)),
-                        ) {
-                            Icon(Icons.Rounded.Call, contentDescription = null)
-                            Spacer(Modifier.width(8.dp))
-                            Text("Answer", fontSize = 15.5.sp, fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
-
-                else -> {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        CallRoundControl(
-                            icon = if (call.muted) Icons.Rounded.MicOff else Icons.Rounded.Mic,
-                            label = if (call.muted) "Unmute" else "Mute",
-                            active = call.muted,
-                            onClick = onToggleMute,
-                        )
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Box(
-                                modifier = Modifier
-                                    .size(70.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(0xFFEF4444))
-                                    .clickable(onClick = onEnd),
-                                contentAlignment = Alignment.Center,
+            // Bottom Floating WhatsApp Smoked-Glass Action Capsule
+            Surface(
+                shape = RoundedCornerShape(26.dp),
+                color = nominoDeep.copy(alpha = 0.78f),
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp, vertical = 16.dp),
+                ) {
+                    when {
+                        call.phase == "ended" -> {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
-                                Icon(Icons.Rounded.CallEnd, contentDescription = "End call", tint = Color.White, modifier = Modifier.size(30.dp))
+                                Button(
+                                    onClick = onDismissEnded,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(52.dp),
+                                    shape = CircleShape,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = Color.White.copy(alpha = 0.12f),
+                                        contentColor = Color.White,
+                                    ),
+                                ) {
+                                    Text("Done", fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                                }
+                                Button(
+                                    onClick = onCallAgain,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(52.dp),
+                                    shape = CircleShape,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = nominoMint,
+                                        contentColor = nominoDeep,
+                                    ),
+                                ) {
+                                    Icon(Icons.Rounded.Call, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(7.dp))
+                                    Text("Call again", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                                }
                             }
-                            Spacer(Modifier.height(6.dp))
-                            Text(
-                                text = if (call.isLiveAudio) "End" else "Cancel",
-                                color = Color.White.copy(alpha = 0.8f),
-                                fontSize = 12.sp,
-                            )
                         }
-                        CallRoundControl(
-                            icon = Icons.AutoMirrored.Rounded.VolumeUp,
-                            label = if (call.speaker) "Speaker" else "Earpiece",
-                            active = call.speaker,
-                            onClick = onToggleSpeaker,
-                        )
+
+                        call.isIncomingRinging -> {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceEvenly,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(62.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(0xFFE53935))
+                                            .clickable(onClick = onDecline),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.CallEnd,
+                                            contentDescription = "Decline",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(26.dp),
+                                        )
+                                    }
+                                    Spacer(Modifier.height(6.dp))
+                                    Text("Decline", color = Color.White.copy(alpha = 0.78f), fontSize = 12.sp)
+                                }
+
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(62.dp)
+                                            .clip(CircleShape)
+                                            .background(nominoMint)
+                                            .clickable(onClick = onAccept),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.Call,
+                                            contentDescription = "Accept",
+                                            tint = nominoDeep,
+                                            modifier = Modifier.size(26.dp),
+                                        )
+                                    }
+                                    Spacer(Modifier.height(6.dp))
+                                    Text("Accept", color = nominoMint, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                                }
+                            }
+                        }
+
+                        else -> {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceEvenly,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                CallRoundControl(
+                                    icon = Icons.AutoMirrored.Rounded.VolumeUp,
+                                    label = if (call.speaker) "Speaker" else "Earpiece",
+                                    active = call.speaker,
+                                    onClick = onToggleSpeaker,
+                                )
+                                CallRoundControl(
+                                    icon = if (call.muted) Icons.Rounded.MicOff else Icons.Rounded.Mic,
+                                    label = if (call.muted) "Unmute" else "Mute",
+                                    active = call.muted,
+                                    onClick = onToggleMute,
+                                )
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(60.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(0xFFE53935))
+                                            .clickable(onClick = onEnd),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.CallEnd,
+                                            contentDescription = "End call",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(26.dp),
+                                        )
+                                    }
+                                    Spacer(Modifier.height(6.dp))
+                                    Text(
+                                        text = if (call.isLiveAudio) "End" else "Cancel",
+                                        color = Color.White.copy(alpha = 0.78f),
+                                        fontSize = 12.sp,
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }

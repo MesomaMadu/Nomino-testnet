@@ -68,6 +68,10 @@ data class NominoUiState(
     val contactLookupQuery: String = "",
     val contactLookupLoading: Boolean = false,
     val contactLookupResult: UserLookupResult? = null,
+    // Optional Biometric Lock for already-registered users
+    val biometricAvailable: Boolean = false,
+    val biometricEnabled: Boolean = false,
+    val biometricLocked: Boolean = false,
 )
 
 class NominoViewModel(application: Application) : AndroidViewModel(application) {
@@ -147,25 +151,30 @@ class NominoViewModel(application: Application) : AndroidViewModel(application) 
             }
             try {
                 val account = api.getAccount()
-                val onboarded = prefs.getBoolean("onboarding_complete_${account.nominoId}", false)
+                val isRegistered = !account.handle.isNullOrBlank() && !account.address.isNullOrBlank()
+                if (isRegistered) {
+                    prefs.edit().putBoolean("onboarding_complete_${account.nominoId}", true).apply()
+                }
                 val targetStep = when {
                     account.handle.isNullOrBlank() -> OnboardingStep.CHOOSE_USERNAME
                     account.address.isNullOrBlank() -> OnboardingStep.WALLET_SETUP
-                    !onboarded -> OnboardingStep.ACCOUNT_READY
                     else -> OnboardingStep.DASHBOARD
                 }
+                val bioEnabled = isRegistered && prefs.getBoolean("biometric_enabled_${account.nominoId}", false)
                 _state.update {
                     it.copy(
                         booting = false,
                         account = account,
                         usernameDraft = account.handle.orEmpty(),
                         step = targetStep,
+                        biometricEnabled = bioEnabled,
+                        biometricLocked = bioEnabled && it.biometricAvailable,
                     )
                 }
                 loadWorkspaceData(account)
                 startSignalingLoop()
             } catch (_: Exception) {
-                _state.update { it.copy(booting = false, account = null, step = OnboardingStep.WELCOME) }
+                _state.update { it.copy(booting = false, account = null, step = OnboardingStep.WELCOME, biometricLocked = false) }
             }
         }
     }
@@ -192,22 +201,29 @@ class NominoViewModel(application: Application) : AndroidViewModel(application) 
                 val account = api.getAccount()
                 val needsUsername = account.handle.isNullOrBlank()
                 val needsWallet = account.address.isNullOrBlank()
+                val isRegistered = !needsUsername && !needsWallet
+                if (isRegistered) {
+                    prefs.edit().putBoolean("onboarding_complete_${account.nominoId}", true).apply()
+                }
+                val bioEnabled = isRegistered && prefs.getBoolean("biometric_enabled_${account.nominoId}", false)
 
                 _state.update {
                     it.copy(
                         signingIn = false,
                         account = account,
                         usernameDraft = account.handle.orEmpty(),
+                        biometricEnabled = bioEnabled,
+                        biometricLocked = false,
                         step = when {
                             needsUsername -> OnboardingStep.CHOOSE_USERNAME
                             needsWallet -> OnboardingStep.WALLET_SETUP
-                            else -> OnboardingStep.PROVISIONING
+                            else -> OnboardingStep.DASHBOARD
                         },
                     )
                 }
                 startSignalingLoop()
-                if (!needsUsername && !needsWallet) {
-                    runProvisioningChoreography(existingOnly = true)
+                if (isRegistered) {
+                    loadWorkspaceData(account)
                 }
             } catch (e: Exception) {
                 _state.update {
@@ -933,11 +949,46 @@ class NominoViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun setBiometricAvailable(available: Boolean) {
+        _state.update { s ->
+            val shouldLock = s.step == OnboardingStep.DASHBOARD && s.biometricEnabled && available && s.biometricLocked
+            s.copy(biometricAvailable = available, biometricLocked = shouldLock)
+        }
+    }
+
+    fun setBiometricEnabled(enabled: Boolean) {
+        val account = _state.value.account ?: return
+        prefs.edit().putBoolean("biometric_enabled_${account.nominoId}", enabled).apply()
+        _state.update {
+            it.copy(
+                biometricEnabled = enabled,
+                biometricLocked = false,
+            )
+        }
+        showToast(if (enabled) "Biometric lock enabled." else "Biometric lock disabled.")
+    }
+
+    fun unlockBiometrics() {
+        _state.update { it.copy(biometricLocked = false) }
+    }
+
+    fun lockIfBiometricsEnabled() {
+        val s = _state.value
+        if (s.step == OnboardingStep.DASHBOARD && s.biometricEnabled && s.biometricAvailable && s.activeCall == null) {
+            _state.update { it.copy(biometricLocked = true) }
+        }
+    }
+
     fun signOut() {
         viewModelScope.launch {
+            val bioAvail = _state.value.biometricAvailable
             stopSignalingLoop()
             api.logout()
-            _state.value = NominoUiState(booting = false, step = OnboardingStep.WELCOME)
+            _state.value = NominoUiState(
+                booting = false,
+                step = OnboardingStep.WELCOME,
+                biometricAvailable = bioAvail,
+            )
         }
     }
 

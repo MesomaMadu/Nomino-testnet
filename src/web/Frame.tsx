@@ -79,7 +79,7 @@ function RailButton({
       >
         {children}
       </motion.span>
-      <span className="pointer-events-none absolute left-[calc(100%+14px)] z-30 -translate-x-1 whitespace-nowrap rounded-lg border border-[#e4e7ee] bg-white px-2.5 py-1.5 text-[12px] font-medium text-ink opacity-0 shadow-sm transition-[opacity,transform] duration-200 group-hover:translate-x-0 group-hover:opacity-100">
+      <span className="pointer-events-none absolute left-[calc(100%+14px)] z-50 -translate-x-1 whitespace-nowrap rounded-lg border border-[#e4e7ee] bg-white px-2.5 py-1.5 text-[12px] font-medium text-ink opacity-0 shadow-[0_8px_20px_-6px_rgba(20,25,35,0.22)] transition-[opacity,transform] duration-200 group-hover:translate-x-0 group-hover:opacity-100">
         {label}
       </span>
     </motion.button>
@@ -95,7 +95,7 @@ function FloatingPillRail({
 }) {
   return (
     <aside
-      className="fixed bottom-4 left-1/2 z-30 -translate-x-1/2 md:static md:left-auto md:bottom-auto md:z-auto md:w-[56px] md:shrink-0 md:translate-x-0 md:pt-7"
+      className="fixed bottom-4 left-1/2 z-40 -translate-x-1/2 md:relative md:left-auto md:bottom-auto md:z-40 md:w-[56px] md:shrink-0 md:translate-x-0 md:pt-7"
       aria-label="Main"
     >
       <nav
@@ -412,7 +412,7 @@ export function Frame({
           <div className="flex min-h-0 flex-1 flex-col gap-6 pb-20 md:flex-row md:pb-0">
             <FloatingPillRail page={page} onPage={onPage} />
 
-            <main className="min-w-0 flex-1">
+            <main className="relative z-10 min-w-0 flex-1">
               <motion.div
                 key={page}
                 initial={{ opacity: 0, y: 6 }}
