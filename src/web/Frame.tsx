@@ -413,22 +413,25 @@ export function Frame({
             <FloatingPillRail page={page} onPage={onPage} />
 
             <main className="relative z-10 min-w-0 flex-1">
-              <motion.div
-                key={page}
-                initial={{ opacity: 0, y: 6 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.26, ease: SILK }}
-              >
-                {page !== 'overview' && (
-                  <div className="mb-5">
-                    <h1 className="text-[28px] font-semibold leading-[1.15] tracking-[-0.025em] text-ink sm:text-[32px]">
-                      {TITLE[page]}
-                    </h1>
-                    <p className="mt-1 text-[13px] text-mute">{SUBTITLE[page]}</p>
-                  </div>
-                )}
-                {children}
-              </motion.div>
+              <AnimatePresence mode="wait" initial={false}>
+                <motion.div
+                  key={page}
+                  initial={{ opacity: 0, y: 12, scale: 0.992 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: -8, scale: 0.995 }}
+                  transition={{ duration: 0.42, ease: SILK }}
+                >
+                  {page !== 'overview' && (
+                    <div className="mb-5">
+                      <h1 className="text-[28px] font-semibold leading-[1.15] tracking-[-0.025em] text-ink sm:text-[32px]">
+                        {TITLE[page]}
+                      </h1>
+                      <p className="mt-1 text-[13px] text-mute">{SUBTITLE[page]}</p>
+                    </div>
+                  )}
+                  {children}
+                </motion.div>
+              </AnimatePresence>
             </main>
           </div>
         </motion.div>

@@ -1,7 +1,8 @@
 package io.nomino.app.ui.screens
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.Crossfade
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.LinearEasing
@@ -13,6 +14,11 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -210,10 +216,24 @@ fun NativeWorkspaceScreen(
             .fillMaxSize()
             .background(NominoCanvas),
     ) {
-        // Rock-solid, glitch-free Crossfade tab transitions (zero slide lag or layout jump)
-        Crossfade(
+        // Smooth, consistent directional silk-glide motion when switching between app sections
+        AnimatedContent(
             targetState = state.tab,
-            animationSpec = tween(durationMillis = 240, easing = SilkEasing),
+            transitionSpec = {
+                val forward = targetState.ordinal >= initialState.ordinal
+                (fadeIn(tween(durationMillis = 480, easing = SilkEasing)) +
+                    slideInHorizontally(tween(durationMillis = 520, easing = SilkEasing)) {
+                        if (forward) it / 8 else -it / 8
+                    } +
+                    scaleIn(initialScale = 0.985f, animationSpec = tween(durationMillis = 520, easing = SilkEasing)))
+                    .togetherWith(
+                        fadeOut(tween(durationMillis = 300, easing = SilkEasing)) +
+                            slideOutHorizontally(tween(durationMillis = 360, easing = SilkEasing)) {
+                                if (forward) -it / 10 else it / 10
+                            } +
+                            scaleOut(targetScale = 0.99f, animationSpec = tween(durationMillis = 360, easing = SilkEasing)),
+                    ) using SizeTransform(clip = false)
+            },
             label = "workspace_tabs",
         ) { currentTab ->
             when (currentTab) {
@@ -341,8 +361,16 @@ fun NativeWorkspaceScreen(
             }
         }
 
-        // Floating "+" button on the Saved Contacts tab (positioned cleanly above the bottom dock)
-        if (state.tab == NominoTab.ACCOUNT) {
+        // Smoothly animated floating "+" button on the Saved Contacts tab
+        AnimatedVisibility(
+            visible = state.tab == NominoTab.ACCOUNT,
+            enter = fadeIn(tween(380, easing = SilkEasing)) + scaleIn(initialScale = 0.84f, animationSpec = tween(420, easing = SilkEasing)),
+            exit = fadeOut(tween(240, easing = SilkEasing)) + scaleOut(targetScale = 0.84f, animationSpec = tween(260, easing = SilkEasing)),
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .navigationBarsPadding()
+                .padding(end = 20.dp, bottom = 92.dp),
+        ) {
             Surface(
                 onClick = {
                     onClearContactLookup()
@@ -351,11 +379,7 @@ fun NativeWorkspaceScreen(
                 shape = CircleShape,
                 color = NominoInk,
                 shadowElevation = 10.dp,
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .navigationBarsPadding()
-                    .padding(end = 20.dp, bottom = 92.dp)
-                    .size(54.dp),
+                modifier = Modifier.size(54.dp),
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
@@ -461,12 +485,10 @@ fun NativeWorkspaceScreen(
 
         // Real-Time Calling / Incoming Ringing / Active WebRTC Call Full-Screen Overlay
         state.activeCall?.let { liveCall ->
-            LiveCallOverlay(
+            NativeCallerScreen(
                 call = liveCall,
                 onAccept = onAcceptCall,
                 onDecline = onDeclineCall,
-                onToggleMute = onToggleMute,
-                onToggleSpeaker = onToggleSpeaker,
                 onEnd = onEndCall,
                 onCallAgain = {
                     val peer = liveCall.peer
