@@ -9,7 +9,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
@@ -29,7 +28,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material3.Button
@@ -51,16 +49,13 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -85,10 +80,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.abs
-import kotlin.math.ceil
 import kotlin.math.cos
-import kotlin.math.exp
-import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
@@ -96,336 +88,6 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 private val CallerEase = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
-
-private data class CapsulePreset(
-    val wFrac: Double,
-    val hFrac: Double,
-    val xFrac: Double,
-    val yFrac: Double,
-    val rDeg: Double,
-    val vxFrac: Double,
-    val vyFrac: Double,
-    val vr: Double,
-    val gradStart: Color,
-    val gradEnd: Color,
-    val opacity: Float,
-    val insetHighlightAlpha: Float,
-)
-
-private class CapsuleBody(
-    val preset: CapsulePreset,
-    var w: Double,
-    var h: Double,
-    var radius: Double,
-    var halfLen: Double,
-    var mass: Double,
-    var invM: Double,
-    var inertia: Double,
-    var invI: Double,
-    var x: Double,
-    var y: Double,
-    var angle: Double,
-    var vx: Double,
-    var vy: Double,
-    var vr: Double,
-    var fx: Double = 0.0,
-    var fy: Double = 0.0,
-    var tau: Double = 0.0,
-    var inContact: Boolean = false,
-)
-
-private data class CapsuleEndpoints(
-    val ax: Double,
-    val ay: Double,
-    val bx: Double,
-    val by: Double,
-)
-
-private data class CapsuleContact(
-    val overlap: Double,
-    val nx: Double,
-    val ny: Double,
-    val cpx: Double,
-    val cpy: Double,
-)
-
-// Exact order from HTML DOM: c2, c3, c1, c4
-private val CAPSULE_PRESETS = listOf(
-    CapsulePreset(
-        wFrac = 0.42, hFrac = 0.70, xFrac = 0.22, yFrac = 0.34, rDeg = -20.0,
-        vxFrac = 0.028, vyFrac = 0.024, vr = 0.026,
-        gradStart = Color(0xFF2F55E0), gradEnd = Color(0xFF2338B8),
-        opacity = 1f, insetHighlightAlpha = 0.14f,
-    ),
-    CapsulePreset(
-        wFrac = 0.24, hFrac = 0.46, xFrac = 0.92, yFrac = 0.12, rDeg = 28.0,
-        vxFrac = -0.034, vyFrac = 0.026, vr = -0.032,
-        gradStart = Color(0xFF8FBCFF), gradEnd = Color(0xFF5F93F7),
-        opacity = 0.85f, insetHighlightAlpha = 0.30f,
-    ),
-    CapsulePreset(
-        wFrac = 0.50, hFrac = 0.86, xFrac = 0.18, yFrac = 0.84, rDeg = 16.0,
-        vxFrac = 0.026, vyFrac = -0.026, vr = -0.018,
-        gradStart = Color(0xFF7A3CF5), gradEnd = Color(0xFF4A1FD2),
-        opacity = 1f, insetHighlightAlpha = 0.18f,
-    ),
-    CapsulePreset(
-        wFrac = 0.20, hFrac = 0.36, xFrac = 0.86, yFrac = 0.78, rDeg = -35.0,
-        vxFrac = -0.032, vyFrac = -0.028, vr = 0.036,
-        gradStart = Color(0xFF6F4CF0), gradEnd = Color(0xFF4A38D6),
-        opacity = 0.90f, insetHighlightAlpha = 0.0f,
-    ),
-)
-
-private class CapsulePhysicsWorld {
-    var bodies: List<CapsuleBody>? = null
-    var lastW: Double = 0.0
-    var lastH: Double = 0.0
-
-    fun syncDimensions(W: Double, H: Double) {
-        if (W <= 0.0 || H <= 0.0) return
-        val current = bodies
-        if (current == null) {
-            bodies = CAPSULE_PRESETS.map { p ->
-                val w = p.wFrac * W
-                val h = p.hFrac * W
-                val radius = w / 2.0
-                val halfLen = (h - w) / 2.0
-                val area = PI * radius * radius + w * 2.0 * halfLen
-                val mass = area.pow(0.65)
-                val inertia = mass * (w * w + h * h) / 10.0
-                CapsuleBody(
-                    preset = p,
-                    w = w, h = h, radius = radius, halfLen = halfLen,
-                    mass = mass, invM = 1.0 / mass, inertia = inertia, invI = 1.0 / inertia,
-                    x = p.xFrac * W, y = p.yFrac * H, angle = p.rDeg * PI / 180.0,
-                    vx = p.vxFrac * W, vy = p.vyFrac * W, vr = p.vr,
-                )
-            }
-        } else if (lastW > 0.0 && lastH > 0.0) {
-            val sx = W / lastW
-            val sy = H / lastH
-            for (c in current) {
-                val p = c.preset
-                val w = p.wFrac * W
-                val h = p.hFrac * W
-                val radius = w / 2.0
-                val halfLen = (h - w) / 2.0
-                val area = PI * radius * radius + w * 2.0 * halfLen
-                val mass = area.pow(0.65)
-                val inertia = mass * (w * w + h * h) / 10.0
-                c.w = w; c.h = h; c.radius = radius; c.halfLen = halfLen
-                c.mass = mass; c.invM = 1.0 / mass; c.inertia = inertia; c.invI = 1.0 / inertia
-                c.x *= sx; c.y *= sy; c.vx *= sx; c.vy *= sy
-            }
-        }
-        lastW = W
-        lastH = H
-        computeForces(W, H)
-    }
-
-    fun step(W: Double, H: Double, dt: Double) {
-        val list = bodies ?: return
-        if (dt <= 0.0) return
-        val steps = max(4, ceil(dt / 0.004).toInt())
-        val h = dt / steps
-        for (s in 0 until steps) {
-            for (c in list) {
-                c.vx += 0.5 * c.fx * c.invM * h
-                c.vy += 0.5 * c.fy * c.invM * h
-                c.vr += 0.5 * c.tau * c.invI * h
-                c.x += c.vx * h
-                c.y += c.vy * h
-                c.angle += c.vr * h
-            }
-            computeForces(W, H)
-            for (c in list) {
-                c.vx += 0.5 * c.fx * c.invM * h
-                c.vy += 0.5 * c.fy * c.invM * h
-                c.vr += 0.5 * c.tau * c.invI * h
-            }
-        }
-        val vMin = 0.028 * W
-        val vMax = 0.045 * W
-        val maxVr = 0.085
-        val ease = 1.0 - exp(-dt / 0.8)
-        for (c in list) {
-            val sp = hypot(c.vx, c.vy)
-            if (!c.inContact && sp > 1e-4) {
-                val target = when {
-                    sp < vMin -> vMin
-                    sp > vMax -> vMax
-                    else -> sp
-                }
-                if (target != sp) {
-                    val next = sp + (target - sp) * ease
-                    val sc = next / sp
-                    c.vx *= sc
-                    c.vy *= sc
-                }
-            }
-            if (abs(c.vr) > maxVr) {
-                val lim = if (c.vr < 0) -maxVr else maxVr
-                c.vr += (lim - c.vr) * ease
-            }
-        }
-    }
-
-    private fun endpoints(c: CapsuleBody): CapsuleEndpoints {
-        val ux = -sin(c.angle)
-        val uy = cos(c.angle)
-        return CapsuleEndpoints(
-            ax = c.x - ux * c.halfLen,
-            ay = c.y - uy * c.halfLen,
-            bx = c.x + ux * c.halfLen,
-            by = c.y + uy * c.halfLen,
-        )
-    }
-
-    private fun projPtSeg(px: Double, py: Double, ax: Double, ay: Double, bx: Double, by: Double): Pair<Double, Double> {
-        val dx = bx - ax
-        val dy = by - ay
-        val len2 = dx * dx + dy * dy
-        val t = if (len2 > 1e-8) (((px - ax) * dx + (py - ay) * dy) / len2).coerceIn(0.0, 1.0) else 0.0
-        return Pair(ax + t * dx, ay + t * dy)
-    }
-
-    private fun capsuleContact(ci: CapsuleBody, ei: CapsuleEndpoints, cj: CapsuleBody, ej: CapsuleEndpoints): CapsuleContact? {
-        val Ri = ci.radius
-        val Rj = cj.radius
-        val sumR = Ri + Rj
-        val p1 = projPtSeg(ei.ax, ei.ay, ej.ax, ej.ay, ej.bx, ej.by)
-        val p2 = projPtSeg(ei.bx, ei.by, ej.ax, ej.ay, ej.bx, ej.by)
-        val p3 = projPtSeg(ej.ax, ej.ay, ei.ax, ei.ay, ei.bx, ei.by)
-        val p4 = projPtSeg(ej.bx, ej.by, ei.ax, ei.ay, ei.bx, ei.by)
-        val cands = arrayOf(
-            doubleArrayOf(ei.ax, ei.ay, p1.first, p1.second),
-            doubleArrayOf(ei.bx, ei.by, p2.first, p2.second),
-            doubleArrayOf(p3.first, p3.second, ej.ax, ej.ay),
-            doubleArrayOf(p4.first, p4.second, ej.bx, ej.by),
-        )
-        var maxOv = 0.0
-        var wSum = 0.0
-        var nxSum = 0.0
-        var nySum = 0.0
-        var cpxSum = 0.0
-        var cpySum = 0.0
-        for (cand in cands) {
-            val c1x = cand[0]; val c1y = cand[1]; val c2x = cand[2]; val c2y = cand[3]
-            val dx = c2x - c1x
-            val dy = c2y - c1y
-            val dist = hypot(dx, dy)
-            val ov = sumR - dist
-            if (ov > 0.0) {
-                if (ov > maxOv) maxOv = ov
-                val w = ov * ov
-                var nx = 0.0
-                var ny = 0.0
-                if (dist > 1e-6) {
-                    nx = dx / dist
-                    ny = dy / dist
-                }
-                val cpx = 0.5 * (c1x + c2x) + 0.5 * (Ri - Rj) * nx
-                val cpy = 0.5 * (c1y + c2y) + 0.5 * (Ri - Rj) * ny
-                wSum += w
-                nxSum += w * nx
-                nySum += w * ny
-                cpxSum += w * cpx
-                cpySum += w * cpy
-            }
-        }
-        if (maxOv <= 0.0) return null
-        val nLen = hypot(nxSum, nySum)
-        val nx: Double
-        val ny: Double
-        if (nLen > 1e-6) {
-            nx = nxSum / nLen
-            ny = nySum / nLen
-        } else {
-            val cdx = cj.x - ci.x
-            val cdy = cj.y - ci.y
-            val cd = hypot(cdx, cdy)
-            nx = if (cd > 1e-6) cdx / cd else 1.0
-            ny = if (cd > 1e-6) cdy / cd else 0.0
-        }
-        return CapsuleContact(
-            overlap = maxOv,
-            nx = nx,
-            ny = ny,
-            cpx = cpxSum / wSum,
-            cpy = cpySum / wSum,
-        )
-    }
-
-    private fun computeForces(W: Double, H: Double) {
-        val list = bodies ?: return
-        val eps = list.map { endpoints(it) }
-        val omegaCenter = 0.13
-        val omegaCap = 5.2
-        val dSoft = 0.005 * W
-        val omegaWall = 1.35
-        val deadR = 0.25 * min(W, H)
-
-        for (ci in list) {
-            val dxC = W * 0.5 - ci.x
-            val dyC = H * 0.5 - ci.y
-            val distC = hypot(dxC, dyC)
-            if (distC > deadR) {
-                val excess = distC - deadR
-                val scaleC = excess / hypot(excess, W * 0.40)
-                val fC = ci.mass * omegaCenter * omegaCenter * W * 0.40 * scaleC
-                ci.fx = fC * dxC / distC
-                ci.fy = fC * dyC / distC
-            } else {
-                ci.fx = 0.0
-                ci.fy = 0.0
-            }
-            ci.tau = 0.0
-            ci.inContact = false
-        }
-
-        for (i in list.indices) {
-            for (j in i + 1 until list.size) {
-                val ci = list[i]
-                val cj = list[j]
-                val hit = capsuleContact(ci, eps[i], cj, eps[j])
-                if (hit != null) {
-                    ci.inContact = true
-                    cj.inContact = true
-                    val mEff = 1.0 / (ci.invM + cj.invM)
-                    val fMag = mEff * omegaCap * omegaCap * hit.overlap * (1.0 + hit.overlap / dSoft)
-                    val fx = fMag * hit.nx
-                    val fy = fMag * hit.ny
-                    ci.fx -= fx; ci.fy -= fy
-                    cj.fx += fx; cj.fy += fy
-                    ci.tau += 0.14 * ((hit.cpx - ci.x) * (-fy) - (hit.cpy - ci.y) * (-fx))
-                    cj.tau += 0.14 * ((hit.cpx - cj.x) * fy - (hit.cpy - cj.y) * fx)
-                }
-            }
-        }
-
-        for (i in list.indices) {
-            val ci = list[i]
-            val e = eps[i]
-            val kWall = ci.mass * omegaWall * omegaWall * 0.5
-            val m = 0.35 * ci.radius
-            val pts = arrayOf(doubleArrayOf(e.ax, e.ay), doubleArrayOf(e.bx, e.by))
-            for (pt in pts) {
-                val px = pt[0]
-                val py = pt[1]
-                var wfx = 0.0
-                var wfy = 0.0
-                if (px < m) wfx = kWall * (m - px) else if (px > W - m) wfx = -kWall * (px - (W - m))
-                if (py < m) wfy = kWall * (m - py) else if (py > H - m) wfy = -kWall * (py - (H - m))
-                if (wfx != 0.0 || wfy != 0.0) {
-                    ci.fx += wfx
-                    ci.fy += wfy
-                    ci.tau += 0.12 * ((px - ci.x) * wfy - (py - ci.y) * wfx)
-                }
-            }
-        }
-    }
-}
 
 private data class CurtainStop(val pos: Float, val r: Int, val g: Int, val b: Int, val a: Float)
 
@@ -584,14 +246,8 @@ private fun formatNowTime(): String = runCatching {
 }.getOrDefault("Just now")
 
 /**
- * Exact native Android implementation of the Nomino Caller UI:
- * - Slide 1 (Incoming / Calling / Ringing): Blue-to-violet gradient (#3f86f5 -> #3569ee -> #3a3bd6)
- *   with 4 Velocity-Verlet physics colliding capsules (c2, c3, c1, c4), top 11% caller name/ID/avatar,
- *   and swipe-up Accept (#22b455) / tap-or-swipe-up Decline (#ef3b3b) white 64dp buttons.
- * - Slide 2 (In-Call / Picked): 950ms crossfade to the 3-curtain twinkling-star Northern Lights aurora
- *   canvas, Connected -> 00:00 timer crossfade after 1100ms, and solo centered End Call button.
- * - Slide 3 (Call Summary): 650ms fade to obsidian (#0c0e14 -> #07080d) summary with duration,
- *   number, timestamp, green Call again button, and Done button.
+ * Native Android Caller UI using the Northern Lights Aurora canvas for both Incoming/Ringing
+ * and Picked/In-Call states, followed by the obsidian Call Summary overlay when ended.
  */
 @Composable
 fun NativeCallerScreen(
@@ -606,42 +262,31 @@ fun NativeCallerScreen(
     val ended = call.phase == "ended"
     val isIncoming = call.isIncomingRinging
 
-    val physics = remember { CapsulePhysicsWorld() }
     val curtains = remember { buildAuroraCurtains() }
     val stars = remember { buildAuroraStars() }
 
     var frameTick by remember { mutableLongStateOf(0L) }
     var auroraT by remember { mutableStateOf(0.0) }
-    var capsFadeUntilMs by remember { mutableLongStateOf(0L) }
     var auroraFadeUntilMs by remember { mutableLongStateOf(0L) }
-    var prevInCall by remember { mutableStateOf(inCall) }
 
-    // Connected -> 00:00 timer crossfade exactly 1100ms after call is picked
+    // Connected -> 00:00 timer crossfade 1100ms after call is picked
     var showTimer by remember(call.callId) { mutableStateOf(false) }
     var summaryTimeLabel by remember(call.callId) { mutableStateOf(formatNowTime()) }
 
     LaunchedEffect(inCall, ended, call.callId) {
         val nowMs = System.nanoTime() / 1_000_000L
-        if (inCall && !prevInCall) {
-            capsFadeUntilMs = nowMs + 1100L
+        if (inCall) {
             showTimer = false
             delay(1100L)
             showTimer = true
-        } else if (!inCall && prevInCall) {
-            auroraFadeUntilMs = nowMs + 750L
+        } else {
             showTimer = false
         }
         if (ended) {
+            auroraFadeUntilMs = nowMs + 750L
             summaryTimeLabel = formatNowTime()
         }
-        prevInCall = inCall
     }
-
-    val auroraAlpha by animateFloatAsState(
-        targetValue = if (inCall) 1f else 0f,
-        animationSpec = tween(durationMillis = 950, easing = CallerEase),
-        label = "aurora_opacity",
-    )
 
     val summaryAlpha by animateFloatAsState(
         targetValue = if (ended) 1f else 0f,
@@ -678,225 +323,141 @@ fun NativeCallerScreen(
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF3569EE)),
+            .background(Color(0xFF030816)),
     ) {
         val density = LocalDensity.current
-        val widthPx = with(density) { maxWidth.toPx().toDouble() }
-        val heightPx = with(density) { maxHeight.toPx().toDouble() }
 
-        // Synchronize physics + aurora animation on every display VSYNC frame
-        LaunchedEffect(widthPx, heightPx, inCall, ended) {
-            if (widthPx > 0.0 && heightPx > 0.0 && (physics.bodies == null || physics.lastW != widthPx || physics.lastH != heightPx)) {
-                physics.syncDimensions(widthPx, heightPx)
-            }
+        // Drive Northern Lights aurora animation smoothly on every VSYNC frame
+        LaunchedEffect(ended) {
             var lastNs = 0L
             while (true) {
                 withFrameNanos { nowNs ->
                     val dt = if (lastNs == 0L) 0.0 else ((nowNs - lastNs) / 1_000_000_000.0).coerceIn(0.0, 0.05)
                     lastNs = nowNs
                     val nowMs = nowNs / 1_000_000L
-                    val runCaps = (!inCall && !ended) || nowMs < capsFadeUntilMs
-                    val runAurora = inCall || nowMs < auroraFadeUntilMs
-                    if (dt > 0.0 && runCaps) {
-                        physics.step(widthPx, heightPx, dt)
-                    }
+                    val runAurora = !ended || nowMs < auroraFadeUntilMs
                     if (runAurora) {
                         auroraT += dt
-                    }
-                    if (runCaps || runAurora || frameTick == 0L) {
+                        frameTick = nowNs
+                    } else if (frameTick == 0L) {
                         frameTick = nowNs
                     }
                 }
             }
         }
 
-        // Layer 0 (z-index: 0): Slide 1 165deg Background Gradient + Floating Velocity-Verlet Physics Capsules (c2, c3, c1, c4)
-        Canvas(modifier = Modifier.fillMaxSize()) {
+        // Layer 1: Northern Lights Aurora Canvas (used for BOTH Incoming/Ringing and Picked/In-Call)
+        Canvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer(
+                    compositingStrategy = CompositingStrategy.Offscreen,
+                ),
+        ) {
             @Suppress("UNUSED_VARIABLE")
             val tick = frameTick
-            // Exact CSS linear-gradient(165deg, #3f86f5 0%, #3569ee 45%, #3a3bd6 100%)
-            val rad165 = Math.toRadians(165.0)
-            val vx = sin(rad165).toFloat()
-            val vy = -cos(rad165).toFloat()
-            val halfDiag = hypot(size.width.toDouble(), size.height.toDouble()).toFloat() * 0.5f
-            val cx = size.width * 0.5f
-            val cy = size.height * 0.5f
+            val W = size.width
+            val H = size.height
+            val t = auroraT
+
+            // Night sky vertical gradient (#030816 -> #061529 -> #081e36 -> #0b1c38)
             drawRect(
-                brush = Brush.linearGradient(
+                brush = Brush.verticalGradient(
                     colorStops = arrayOf(
-                        0.0f to Color(0xFF3F86F5),
-                        0.45f to Color(0xFF3569EE),
-                        1.0f to Color(0xFF3A3BD6),
+                        0.0f to Color(0xFF030816),
+                        0.38f to Color(0xFF061529),
+                        0.72f to Color(0xFF081E36),
+                        1.0f to Color(0xFF0B1C38),
                     ),
-                    start = Offset(cx - vx * halfDiag, cy - vy * halfDiag),
-                    end = Offset(cx + vx * halfDiag, cy + vy * halfDiag),
                 ),
             )
 
-            val bodies = physics.bodies ?: return@Canvas
-            for (body in bodies) {
-                val cw = body.w.toFloat()
-                val ch = body.h.toFloat()
-                val radius = cw * 0.5f
-                val angleDeg = Math.toDegrees(body.angle).toFloat()
-                val p = body.preset
-                withTransform({
-                    translate(left = body.x.toFloat(), top = body.y.toFloat())
-                    rotate(degrees = angleDeg, pivot = Offset.Zero)
-                }) {
-                    val topLeft = Offset(-cw * 0.5f, -ch * 0.5f)
-                    val sz = Size(cw, ch)
-                    val cr = CornerRadius(radius, radius)
-                    // 160deg linear gradient across the capsule
-                    drawRoundRect(
-                        brush = Brush.linearGradient(
-                            colors = listOf(p.gradStart, p.gradEnd),
-                            start = Offset(-cw * 0.34f, -ch * 0.47f),
-                            end = Offset(cw * 0.34f, ch * 0.47f),
-                        ),
-                        topLeft = topLeft,
-                        size = sz,
-                        cornerRadius = cr,
-                        alpha = p.opacity,
-                    )
-                    // Soft inset top-left white highlight replicating CSS inset box-shadow
-                    if (p.insetHighlightAlpha > 0f) {
-                        drawRoundRect(
-                            brush = Brush.linearGradient(
-                                colors = listOf(
-                                    Color.White.copy(alpha = p.insetHighlightAlpha),
-                                    Color.White.copy(alpha = p.insetHighlightAlpha * 0.25f),
-                                    Color.Transparent,
-                                ),
-                                start = Offset(-cw * 0.45f, -ch * 0.45f),
-                                end = Offset(cw * 0.35f, ch * 0.25f),
-                            ),
-                            topLeft = Offset(topLeft.x + 2.dp.toPx(), topLeft.y + 2.dp.toPx()),
-                            size = Size((cw - 4.dp.toPx()).coerceAtLeast(1f), (ch - 4.dp.toPx()).coerceAtLeast(1f)),
-                            cornerRadius = CornerRadius((radius - 2.dp.toPx()).coerceAtLeast(1f)),
-                            style = Stroke(width = 4.dp.toPx()),
-                            alpha = p.opacity,
+            // 28 twinkling stars (#e8f4ff)
+            val starColor = Color(0xFFE8F4FF)
+            val dpScale = density.density
+            for (st in stars) {
+                val alpha = (st.a + st.amp * sin(st.sp * t + st.ph)).toFloat().coerceIn(0f, 1f)
+                drawCircle(
+                    color = starColor,
+                    radius = st.r * dpScale,
+                    center = Offset((st.x * W).toFloat(), (st.y * H).toFloat()),
+                    alpha = alpha,
+                )
+            }
+
+            // 2 additive radial ambient glows
+            val gx1 = ((0.45 + 0.14 * sin(0.18 * t)) * W).toFloat()
+            val gy1 = ((0.56 + 0.06 * cos(0.14 * t)) * H).toFloat()
+            drawRect(
+                brush = Brush.radialGradient(
+                    colorStops = arrayOf(
+                        0.0f to Color(28, 224, 180, (0.14f * 255).roundToInt()),
+                        0.55f to Color(24, 150, 210, (0.05f * 255).roundToInt()),
+                        1.0f to Color(24, 150, 210, 0),
+                    ),
+                    center = Offset(gx1, gy1),
+                    radius = (0.7f * W).coerceAtLeast(1f),
+                ),
+                blendMode = BlendMode.Plus,
+            )
+
+            val gx2 = ((0.55 + 0.14 * cos(0.15 * t)) * W).toFloat()
+            val gy2 = ((0.34 + 0.05 * sin(0.19 * t)) * H).toFloat()
+            drawRect(
+                brush = Brush.radialGradient(
+                    colorStops = arrayOf(
+                        0.0f to Color(138, 72, 245, (0.13f * 255).roundToInt()),
+                        0.55f to Color(64, 96, 230, (0.04f * 255).roundToInt()),
+                        1.0f to Color(64, 96, 230, 0),
+                    ),
+                    center = Offset(gx2, gy2),
+                    radius = (0.65f * W).coerceAtLeast(1f),
+                ),
+                blendMode = BlendMode.Plus,
+            )
+
+            // 3 vertical-ray Northern Lights curtains (N = 96 slices, BlendMode.Plus)
+            val N = 96
+            val du = 1.16 / N
+            val dx = du * W
+            val sliceW = (dx * 3.1).roundToInt().coerceAtLeast(2)
+            for (c in curtains) {
+                for (k in 0..N) {
+                    val u = -0.08 + k * du
+                    val x = (u * W).toFloat()
+                    val wave =
+                        c.amp1 * sin(c.f1 * u + c.s1 * t + c.p1) +
+                            c.amp2 * sin(c.f2 * u + c.s2 * t + c.p2) +
+                            c.amp3 * sin(c.f3 * u + c.s3 * t + c.p3)
+                    val slope =
+                        c.amp1 * c.f1 * cos(c.f1 * u + c.s1 * t + c.p1) +
+                            c.amp2 * c.f2 * cos(c.f2 * u + c.s2 * t + c.p2)
+                    val fold = 0.72 + 0.42 / (1.0 + 14.0 * slope * slope)
+                    val rayBase = 0.5 + 0.5 * sin(c.rayFreq * u + c.raySpeed * t + 1.8 * sin(3.4 * u - 0.25 * t + c.p2))
+                    val ray = 0.42 + 0.58 * rayBase.coerceAtLeast(0.0).pow(1.5)
+                    val hScale = 0.78 + 0.30 * (0.5 + 0.5 * sin(4.2 * u - 0.32 * t + c.p1)) + 0.16 * sin(9.1 * u + 0.45 * t)
+                    val yBot = ((c.yBase + c.tilt * (u - 0.5) + wave) * H).toFloat()
+                    val sliceH = (c.height * H * hScale).roundToInt().coerceAtLeast(2)
+                    val fanDeg = Math.toDegrees((u - 0.5) * 0.11).toFloat()
+                    val sliceAlpha = min(1.0, c.alpha * fold * ray).toFloat().coerceIn(0f, 1f)
+
+                    withTransform({
+                        translate(left = x, top = yBot)
+                        rotate(degrees = fanDeg, pivot = Offset.Zero)
+                    }) {
+                        drawImage(
+                            image = c.tex,
+                            dstOffset = IntOffset(-sliceW / 2, -sliceH),
+                            dstSize = IntSize(sliceW, sliceH),
+                            alpha = sliceAlpha,
+                            blendMode = BlendMode.Plus,
                         )
                     }
                 }
             }
         }
 
-        // Layer 1 (z-index: 1): Slide 2 Northern Lights Aurora Canvas (fades in smoothly when call is picked)
-        if (auroraAlpha > 0.002f) {
-            Canvas(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer(
-                        alpha = auroraAlpha,
-                        compositingStrategy = CompositingStrategy.Offscreen,
-                    ),
-            ) {
-                @Suppress("UNUSED_VARIABLE")
-                val tick = frameTick
-                val W = size.width
-                val H = size.height
-                val t = auroraT
-
-                // Night sky vertical gradient (#030816 -> #061529 -> #081e36 -> #0b1c38)
-                drawRect(
-                    brush = Brush.verticalGradient(
-                        colorStops = arrayOf(
-                            0.0f to Color(0xFF030816),
-                            0.38f to Color(0xFF061529),
-                            0.72f to Color(0xFF081E36),
-                            1.0f to Color(0xFF0B1C38),
-                        ),
-                    ),
-                )
-
-                // 28 twinkling stars (#e8f4ff)
-                val starColor = Color(0xFFE8F4FF)
-                val dpScale = density.density
-                for (st in stars) {
-                    val alpha = (st.a + st.amp * sin(st.sp * t + st.ph)).toFloat().coerceIn(0f, 1f)
-                    drawCircle(
-                        color = starColor,
-                        radius = st.r * dpScale,
-                        center = Offset((st.x * W).toFloat(), (st.y * H).toFloat()),
-                        alpha = alpha,
-                    )
-                }
-
-                // 2 additive radial ambient glows
-                val gx1 = ((0.45 + 0.14 * sin(0.18 * t)) * W).toFloat()
-                val gy1 = ((0.56 + 0.06 * cos(0.14 * t)) * H).toFloat()
-                drawRect(
-                    brush = Brush.radialGradient(
-                        colorStops = arrayOf(
-                            0.0f to Color(28, 224, 180, (0.14f * 255).roundToInt()),
-                            0.55f to Color(24, 150, 210, (0.05f * 255).roundToInt()),
-                            1.0f to Color(24, 150, 210, 0),
-                        ),
-                        center = Offset(gx1, gy1),
-                        radius = (0.7f * W).coerceAtLeast(1f),
-                    ),
-                    blendMode = BlendMode.Plus,
-                )
-
-                val gx2 = ((0.55 + 0.14 * cos(0.15 * t)) * W).toFloat()
-                val gy2 = ((0.34 + 0.05 * sin(0.19 * t)) * H).toFloat()
-                drawRect(
-                    brush = Brush.radialGradient(
-                        colorStops = arrayOf(
-                            0.0f to Color(138, 72, 245, (0.13f * 255).roundToInt()),
-                            0.55f to Color(64, 96, 230, (0.04f * 255).roundToInt()),
-                            1.0f to Color(64, 96, 230, 0),
-                        ),
-                        center = Offset(gx2, gy2),
-                        radius = (0.65f * W).coerceAtLeast(1f),
-                    ),
-                    blendMode = BlendMode.Plus,
-                )
-
-                // 3 vertical-ray Northern Lights curtains (N = 96 slices, BlendMode.Plus)
-                val N = 96
-                val du = 1.16 / N
-                val dx = du * W
-                val sliceW = (dx * 3.1).roundToInt().coerceAtLeast(2)
-                for (c in curtains) {
-                    for (k in 0..N) {
-                        val u = -0.08 + k * du
-                        val x = (u * W).toFloat()
-                        val wave =
-                            c.amp1 * sin(c.f1 * u + c.s1 * t + c.p1) +
-                                c.amp2 * sin(c.f2 * u + c.s2 * t + c.p2) +
-                                c.amp3 * sin(c.f3 * u + c.s3 * t + c.p3)
-                        val slope =
-                            c.amp1 * c.f1 * cos(c.f1 * u + c.s1 * t + c.p1) +
-                                c.amp2 * c.f2 * cos(c.f2 * u + c.s2 * t + c.p2)
-                        val fold = 0.72 + 0.42 / (1.0 + 14.0 * slope * slope)
-                        val rayBase = 0.5 + 0.5 * sin(c.rayFreq * u + c.raySpeed * t + 1.8 * sin(3.4 * u - 0.25 * t + c.p2))
-                        val ray = 0.42 + 0.58 * rayBase.coerceAtLeast(0.0).pow(1.5)
-                        val hScale = 0.78 + 0.30 * (0.5 + 0.5 * sin(4.2 * u - 0.32 * t + c.p1)) + 0.16 * sin(9.1 * u + 0.45 * t)
-                        val yBot = ((c.yBase + c.tilt * (u - 0.5) + wave) * H).toFloat()
-                        val sliceH = (c.height * H * hScale).roundToInt().coerceAtLeast(2)
-                        val fanDeg = Math.toDegrees((u - 0.5) * 0.11).toFloat()
-                        val sliceAlpha = min(1.0, c.alpha * fold * ray).toFloat().coerceIn(0f, 1f)
-
-                        withTransform({
-                            translate(left = x, top = yBot)
-                            rotate(degrees = fanDeg, pivot = Offset.Zero)
-                        }) {
-                            drawImage(
-                                image = c.tex,
-                                dstOffset = IntOffset(-sliceW / 2, -sliceH),
-                                dstSize = IntSize(sliceW, sliceH),
-                                alpha = sliceAlpha,
-                                blendMode = BlendMode.Plus,
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // Layer 2 (z-index: 2): Top Caller Identity + Avatar (top: 11%)
+        // Layer 2: Top Caller Identity + Avatar (top: 11%)
         val topPadding = maxHeight * 0.11f
         Column(
             modifier = Modifier
@@ -915,7 +476,6 @@ fun NativeCallerScreen(
                 overflow = TextOverflow.Ellipsis,
             )
 
-            // Subtitle slot: Number / Status crossfades smoothly into 00:00 timer 1.1s after pick-up
             val subText = when {
                 inCall -> "Connected"
                 isIncoming -> call.peerIdFormatted
@@ -951,7 +511,6 @@ fun NativeCallerScreen(
                 )
             }
 
-            // 108dp Circular Caller Avatar with 3dp solid white border + soft shadow
             Spacer(Modifier.height(34.dp))
             Box(
                 modifier = Modifier
@@ -1009,7 +568,7 @@ fun NativeCallerScreen(
             }
         }
 
-        // Layer 3 (z-index: 3): Slide 3 Call Summary Overlay (#0c0e14 -> #07080d)
+        // Layer 3: Call Summary Overlay (#0c0e14 -> #07080d)
         if (ended || summaryAlpha > 0.002f) {
             Box(
                 modifier = Modifier
@@ -1103,29 +662,9 @@ fun NativeCallerScreen(
                 }
             }
         }
-
-        // Layer 4 (z-index: 4): Bottom indicator bar (34% width, 4dp height, bottom 10dp)
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(bottom = 10.dp)
-                .fillMaxWidth(0.34f)
-                .height(4.dp)
-                .clip(RoundedCornerShape(4.dp))
-                .background(Color.White.copy(alpha = 0.90f)),
-        )
     }
 }
 
-/**
- * Exact replica of `bindSwipeUp` from the HTML:
- * - 64dp pure white circular button with 28dp phone icon
- * - Upward rubber-band drag (1:1 up to -96dp, 0.25x past -96dp, capped -135dp)
- * - Instant trigger at <= -92dp, release trigger at <= -50dp or upward flick (<= -24dp & vel < -0.35 dp/ms)
- * - Accept (`allowTap = false`): swipe up to answer (also accessible via TalkBack action)
- * - Decline / End (`allowTap = true`): tap OR swipe up
- */
 @Composable
 private fun SwipeUpCallButton(
     contentDescription: String,
@@ -1145,7 +684,6 @@ private fun SwipeUpCallButton(
         label = "swipe_dy",
     )
 
-    // Stationary outer gesture box guarantees jitter-free screen-space Y tracking while inner circle slides upward
     Box(
         modifier = Modifier
             .size(64.dp)

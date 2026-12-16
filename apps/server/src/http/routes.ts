@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID } from 'node:crypto'
+import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify'
 import type { Hex } from 'viem'
 import {
@@ -29,7 +29,7 @@ import {
 import { busyCallee, callOf, peers } from '../signaling/rooms.ts'
 import { closeSocketFor } from '../signaling/index.ts'
 import { AlreadyInCall, cancelUnregistered, registerLive, submitLock } from '../signaling/calls.ts'
-import { createCallBody, lockBody, nativeExchangeBody, privyBody, profileBody, usernameBody, walletBody } from './schemas.ts'
+import { createCallBody, lockBody, nativeExchangeBody, nativeRefreshBody, privyBody, profileBody, usernameBody, walletBody } from './schemas.ts'
 
 /**
  * HTTPS API (spec 8.3): Fastify, JSON-schema validation on every body with unknown fields
@@ -231,14 +231,17 @@ export async function buildApp(): Promise<FastifyInstance> {
     const user = await upsertPrivyUser(verified.did)
     await ensureIdentity(user.id)
     let address = user.address
+    const privyInfo = await getPrivyWallets(verified.did).catch((error: unknown) => {
+      log.warn('privy user lookup failed at sign-in', { error })
+      return null
+    })
+    if (privyInfo?.email) {
+      await db().query('update users set email = $2 where id = $1', [user.id, privyInfo.email]).catch(() => undefined)
+    }
     if (!address) {
       // A wallet that was created before the last visit finished linking: pick it up when it is unambiguous.
-      const wallets = await getPrivyWallets(verified.did).catch((error: unknown) => {
-        log.warn('privy wallet lookup failed at sign-in', { error })
-        return null
-      })
-      if (wallets?.embedded.length === 1) {
-        const linked = await attachWallet(user.id, wallets.embedded[0])
+      if (privyInfo?.embedded.length === 1) {
+        const linked = await attachWallet(user.id, privyInfo.embedded[0])
         if ('user' in linked) address = linked.user.address
       }
     }
@@ -248,6 +251,9 @@ export async function buildApp(): Promise<FastifyInstance> {
     void reply.header('set-cookie', sessionCookie(value, config.sessionAbsoluteSeconds))
     return { ok: true }
   })
+
+  const NATIVE_REFRESH_TTL_SECONDS = 90 * 24 * 60 * 60
+  const hashToken = (token: string) => createHash('sha256').update(token).digest('hex')
 
   // One-time exchange code for native Android (Chrome Custom Tabs -> io.nomino.app://auth?code=...).
   app.post('/auth/native-code', { preHandler: authed }, async (req) => {
@@ -275,7 +281,44 @@ export async function buildApp(): Promise<FastifyInstance> {
     if (!user) return err(reply, 401, 'invalid-code')
     await destroySession(sid(req))
     const value = await createSession(user.id, (user.address as `0x${string}` | null) ?? null)
+    const refreshToken = randomBytes(36).toString('base64url')
+    await kv().set(
+      `native_rt:${hashToken(refreshToken)}`,
+      JSON.stringify({ userId: user.id }),
+      'EX',
+      NATIVE_REFRESH_TTL_SECONDS,
+    )
     void reply.header('set-cookie', sessionCookie(value, config.sessionAbsoluteSeconds))
+    return { ok: true, refreshToken }
+  })
+
+  // Silent 90-day mobile device session restore so returning users never get dumped back to "Get started".
+  app.post('/auth/native-refresh', { schema: { body: nativeRefreshBody }, preHandler: authLimit }, async (req, reply) => {
+    const { refreshToken } = req.body as { refreshToken: string }
+    const key = `native_rt:${hashToken(refreshToken)}`
+    const raw = await kv().get(key)
+    if (!raw) return err(reply, 401, 'invalid-refresh')
+    let parsed: { userId: string }
+    try {
+      parsed = JSON.parse(raw) as { userId: string }
+    } catch {
+      return err(reply, 401, 'invalid-refresh')
+    }
+    const user = await getUserById(parsed.userId)
+    if (!user) {
+      await kv().del(key)
+      return err(reply, 401, 'invalid-refresh')
+    }
+    await kv().pexpire(key, NATIVE_REFRESH_TTL_SECONDS * 1000)
+    await destroySession(sid(req))
+    const value = await createSession(user.id, (user.address as `0x${string}` | null) ?? null)
+    void reply.header('set-cookie', sessionCookie(value, config.sessionAbsoluteSeconds))
+    return { ok: true }
+  })
+
+  app.post('/auth/native-revoke', { schema: { body: nativeRefreshBody }, preHandler: authLimit }, async (req) => {
+    const { refreshToken } = req.body as { refreshToken: string }
+    await kv().del(`native_rt:${hashToken(refreshToken)}`)
     return { ok: true }
   })
 

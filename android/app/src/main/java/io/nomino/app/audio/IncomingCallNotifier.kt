@@ -17,15 +17,21 @@ import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.core.app.NotificationCompat
+import androidx.core.app.Person
 import androidx.core.content.ContextCompat
 import io.nomino.app.MainActivity
 import io.nomino.app.R
 
 /**
- * High-priority incoming call notification & native device ringtone controller.
- * Uses the user's configured default Android ringtone (RingtoneManager.TYPE_RINGTONE),
- * IMPORTANCE_HIGH / CATEGORY_CALL full-screen alert, and battery-optimization exemption helpers
- * so incoming calls ring reliably even when Nomino is in the background.
+ * Synchronized native Android CallStyle notification & device ringtone controller.
+ *
+ * - Incoming call: High-priority lock-screen & heads-up CallStyle notification with native
+ *   Answer (opens app directly into priority Caller UI and picks up) and Decline (hangs up
+ *   directly from notification panel without opening app) buttons.
+ * - Ongoing / Active call: Updates the same notification ID into a live CallStyle.forOngoingCall
+ *   notification with synchronized timer and Hang Up button so both panel and app stay 100% in sync.
+ * - Ringtone is played exclusively by the app via RingtoneManager.TYPE_RINGTONE while the
+ *   notification channel itself stays strictly silent (zero duplicate ringtone conflict).
  */
 class IncomingCallNotifier(private val context: Context) {
     private val appContext = context.applicationContext
@@ -37,6 +43,9 @@ class IncomingCallNotifier(private val context: Context) {
 
     @Volatile
     private var ringingCallId: String? = null
+
+    @Volatile
+    private var ongoingCallKey: String? = null
 
     init {
         ensureChannels()
@@ -52,21 +61,34 @@ class IncomingCallNotifier(private val context: Context) {
             "Incoming Calls",
             NotificationManager.IMPORTANCE_HIGH,
         ).apply {
-            description = "High-priority visual alerts for incoming Nomino calls (ringtone is played exclusively by the app)"
+            description = "High-priority lock-screen and heads-up call notifications (ringtone is played exclusively by Nomino)"
             setSound(null, null)
             enableVibration(false)
             lockscreenVisibility = Notification.VISIBILITY_PUBLIC
             setBypassDnd(true)
         }
         notificationManager.createNotificationChannel(incomingChannel)
+
+        val ongoingChannel = NotificationChannel(
+            CHANNEL_ONGOING_CALLS,
+            "Ongoing Calls",
+            NotificationManager.IMPORTANCE_LOW,
+        ).apply {
+            description = "Live status bar notification while you are on a Nomino call"
+            setSound(null, null)
+            enableVibration(false)
+            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+        }
+        notificationManager.createNotificationChannel(ongoingChannel)
     }
 
     fun startRinging(callId: String, callerLabel: String, callerIdFormatted: String) {
         if (ringingCallId == callId) return
-        stopRinging()
+        stopRingtoneOnly()
+        ongoingCallKey = null
         ringingCallId = callId
 
-        // 1. Play user's own system default ringtone
+        // 1. Play user's own system default ringtone exclusively from the app
         runCatching {
             val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
             val ringtone = RingtoneManager.getRingtone(appContext, uri)
@@ -83,24 +105,44 @@ class IncomingCallNotifier(private val context: Context) {
             }
         }
 
-        // 2. Post HIGH-PRIORITY incoming call notification with full-screen intent
+        // 2. Post synchronized HIGH-PRIORITY CallStyle incoming notification (lock screen + heads-up)
         if (!hasNotificationPermission(appContext)) return
         runCatching {
             ensureChannels()
-            val launchIntent = Intent(appContext, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-                putExtra("incoming_call_id", callId)
-            }
-            val fullScreenPi = PendingIntent.getActivity(
-                appContext,
-                NOTIFICATION_ID_INCOMING,
-                launchIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            val openCallPi = buildActivityPendingIntent(
+                action = ACTION_OPEN_CALL,
+                callId = callId,
+                requestCode = REQ_OPEN_CALL,
             )
+            val answerCallPi = buildActivityPendingIntent(
+                action = ACTION_ANSWER_CALL,
+                callId = callId,
+                requestCode = REQ_ANSWER_CALL,
+            )
+            val declineCallPi = buildBroadcastPendingIntent(
+                action = ACTION_DECLINE_CALL,
+                callId = callId,
+                requestCode = REQ_DECLINE_CALL,
+            )
+
+            val callerPerson = Person.Builder()
+                .setName(callerLabel.ifBlank { "Nomino Caller" })
+                .setImportant(true)
+                .build()
+
+            val callStyle = NotificationCompat.CallStyle.forIncomingCall(
+                callerPerson,
+                declineCallPi,
+                answerCallPi,
+            )
+
             val notification = NotificationCompat.Builder(appContext, CHANNEL_INCOMING_CALLS)
                 .setSmallIcon(R.mipmap.ic_launcher)
-                .setContentTitle("Incoming call")
-                .setContentText("$callerLabel · $callerIdFormatted")
+                .setContentTitle(callerLabel.ifBlank { "Incoming call" })
+                .setContentText("Incoming Nomino call · $callerIdFormatted")
+                .setSubText("Nomino Voice")
+                .setStyle(callStyle)
+                .addPerson(callerPerson)
                 .setPriority(NotificationCompat.PRIORITY_MAX)
                 .setCategory(NotificationCompat.CATEGORY_CALL)
                 .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
@@ -108,24 +150,148 @@ class IncomingCallNotifier(private val context: Context) {
                 .setSound(null)
                 .setOngoing(true)
                 .setAutoCancel(false)
-                .setContentIntent(fullScreenPi)
-                .setFullScreenIntent(fullScreenPi, true)
+                .setContentIntent(openCallPi)
+                .setFullScreenIntent(openCallPi, true)
                 .build()
-            notificationManager.notify(NOTIFICATION_ID_INCOMING, notification)
+            notificationManager.notify(NOTIFICATION_ID_CALL, notification)
         }
+    }
+
+    /**
+     * Updates the call notification into an ongoing CallStyle notification with live timer
+     * and Hang Up action so the notification shade stays 100% synced with the in-app call.
+     */
+    fun showOngoingCall(
+        callId: String,
+        peerLabel: String,
+        phaseLabel: String,
+        startedAtMs: Long?,
+    ) {
+        stopRingtoneOnly()
+        ringingCallId = null
+        val key = "$callId:$phaseLabel:${startedAtMs != null}"
+        if (ongoingCallKey == key) return
+        ongoingCallKey = key
+
+        if (!hasNotificationPermission(appContext)) return
+        runCatching {
+            ensureChannels()
+            val openCallPi = buildActivityPendingIntent(
+                action = ACTION_OPEN_CALL,
+                callId = callId,
+                requestCode = REQ_OPEN_CALL,
+            )
+            val hangUpPi = buildBroadcastPendingIntent(
+                action = ACTION_END_CALL,
+                callId = callId,
+                requestCode = REQ_END_CALL,
+            )
+
+            val peerPerson = Person.Builder()
+                .setName(peerLabel.ifBlank { "Nomino Call" })
+                .setImportant(true)
+                .build()
+
+            val callStyle = NotificationCompat.CallStyle.forOngoingCall(
+                peerPerson,
+                hangUpPi,
+            )
+
+            val builder = NotificationCompat.Builder(appContext, CHANNEL_ONGOING_CALLS)
+                .setSmallIcon(R.mipmap.ic_launcher)
+                .setContentTitle(peerLabel.ifBlank { "Nomino Call" })
+                .setContentText(phaseLabel)
+                .setSubText("Nomino Voice")
+                .setStyle(callStyle)
+                .addPerson(peerPerson)
+                .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+                .setCategory(NotificationCompat.CATEGORY_CALL)
+                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .setSilent(true)
+                .setSound(null)
+                .setOngoing(true)
+                .setAutoCancel(false)
+                .setContentIntent(openCallPi)
+
+            if (startedAtMs != null && startedAtMs > 0L) {
+                builder.setWhen(startedAtMs)
+                builder.setUsesChronometer(true)
+                builder.setShowWhen(true)
+            } else {
+                builder.setShowWhen(false)
+            }
+
+            notificationManager.notify(NOTIFICATION_ID_CALL, builder.build())
+        }
+    }
+
+    private fun stopRingtoneOnly() {
+        val r = activeRingtone
+        activeRingtone = null
+        runCatching { r?.stop() }
     }
 
     fun stopRinging() {
         ringingCallId = null
-        val r = activeRingtone
-        activeRingtone = null
-        runCatching { r?.stop() }
-        runCatching { notificationManager.cancel(NOTIFICATION_ID_INCOMING) }
+        ongoingCallKey = null
+        stopRingtoneOnly()
+        runCatching { notificationManager.cancel(NOTIFICATION_ID_CALL) }
+    }
+
+    private fun buildActivityPendingIntent(
+        action: String,
+        callId: String,
+        requestCode: Int,
+    ): PendingIntent {
+        val intent = Intent(appContext, MainActivity::class.java).apply {
+            this.action = action
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(EXTRA_CALL_ID, callId)
+            putExtra(EXTRA_CALL_ACTION, action)
+        }
+        return PendingIntent.getActivity(
+            appContext,
+            requestCode,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+    }
+
+    private fun buildBroadcastPendingIntent(
+        action: String,
+        callId: String,
+        requestCode: Int,
+    ): PendingIntent {
+        val intent = Intent(appContext, CallNotificationActionReceiver::class.java).apply {
+            this.action = action
+            putExtra(EXTRA_CALL_ID, callId)
+        }
+        return PendingIntent.getBroadcast(
+            appContext,
+            requestCode,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
     }
 
     companion object {
         const val CHANNEL_INCOMING_CALLS = "nomino_incoming_calls_silent_v3"
-        const val NOTIFICATION_ID_INCOMING = 4401
+        const val CHANNEL_ONGOING_CALLS = "nomino_ongoing_calls_v1"
+        const val NOTIFICATION_ID_CALL = 4401
+
+        const val ACTION_OPEN_CALL = "io.nomino.app.action.OPEN_CALL"
+        const val ACTION_ANSWER_CALL = "io.nomino.app.action.ANSWER_CALL"
+        const val ACTION_DECLINE_CALL = "io.nomino.app.action.DECLINE_CALL"
+        const val ACTION_END_CALL = "io.nomino.app.action.END_CALL"
+        const val EXTRA_CALL_ID = "incoming_call_id"
+        const val EXTRA_CALL_ACTION = "incoming_call_action"
+
+        private const val REQ_OPEN_CALL = 4410
+        private const val REQ_ANSWER_CALL = 4411
+        private const val REQ_DECLINE_CALL = 4412
+        private const val REQ_END_CALL = 4413
 
         fun isBatteryOptimizationIgnored(context: Context): Boolean {
             val pm = context.applicationContext.getSystemService(Context.POWER_SERVICE) as? PowerManager

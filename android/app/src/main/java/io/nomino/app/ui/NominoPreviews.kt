@@ -7,12 +7,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import io.nomino.app.data.ActiveCallState
 import io.nomino.app.data.NominoAccount
 import io.nomino.app.data.NominoContact
 import io.nomino.app.data.NominoRecent
 import io.nomino.app.data.NominoTab
 import io.nomino.app.data.OnboardingStep
+import io.nomino.app.data.SavedDeviceAccount
+import io.nomino.app.ui.screens.NativeCallerScreen
 import io.nomino.app.ui.screens.NativeWorkspaceScreen
+import io.nomino.app.ui.screens.ReturningAccountModalScreen
 import io.nomino.app.ui.theme.NominoCanvas
 import io.nomino.app.ui.theme.NominoTheme
 import io.nomino.app.ui.theme.SculptedVoicePass
@@ -25,6 +29,7 @@ private val previewAccount = NominoAccount(
     ratePerSecond = "1",
     rateConfirmed = true,
     address = "0x1c8c7e44c54f9d9e038c4e18b16a2a0b4a905b0a",
+    email = "madu@gmail.com",
 )
 
 private val previewContacts = listOf(
@@ -166,4 +171,92 @@ fun CardsTabPreview() {
 @Composable
 fun ContactsTabPreview() {
     PreviewWorkspaceHost(NominoTab.ACCOUNT)
+}
+
+@Preview(name = "Logged-In Email Modal", showBackground = true, widthDp = 412, heightDp = 915)
+@Composable
+fun ReturningAccountModalPreview() {
+    NominoTheme {
+        ReturningAccountModalScreen(
+            displayName = "therealvee",
+            emailLabel = "madu@gmail.com",
+            handleLabel = "@madu",
+            avatarUrl = null,
+            savedAccounts = listOf(
+                SavedDeviceAccount(
+                    nominoId = previewAccount.nominoId,
+                    email = "madu@gmail.com",
+                    handle = "madu",
+                    displayName = "therealvee",
+                    avatarUrl = null,
+                    address = previewAccount.address,
+                    refreshToken = "preview",
+                ),
+            ),
+            selectedAccountId = previewAccount.nominoId,
+            biometricAvailable = true,
+            biometricRequired = true,
+            unlocking = false,
+            errorMessage = null,
+            onSelectSavedAccount = {},
+            onBiometricSignIn = {},
+            onContinueWithoutBiometrics = {},
+            onSwitchGoogleAccount = {},
+            onUseEmailSignIn = {},
+            onRemoveAccount = {},
+        )
+    }
+}
+
+@Preview(name = "Incoming Call (Aurora)", showBackground = true, widthDp = 412, heightDp = 915)
+@Composable
+fun IncomingCallPreview() {
+    NominoTheme {
+        NativeCallerScreen(
+            call = ActiveCallState(
+                callId = "preview-in",
+                peer = "446432799934",
+                peerDisplayName = "Kingvilly",
+                peerAvatarUrl = null,
+                direction = "incoming",
+                phase = "ringing",
+                ratePerSecond = 0L,
+                isFreeContact = true,
+                budgetUsdc = 0.0,
+                seconds = 0,
+            ),
+            onAccept = {},
+            onDecline = {},
+            onEnd = {},
+            onCallAgain = {},
+            onDismissEnded = {},
+        )
+    }
+}
+
+@Preview(name = "In-Call (Aurora)", showBackground = true, widthDp = 412, heightDp = 915)
+@Composable
+fun InCallAuroraPreview() {
+    NominoTheme {
+        NativeCallerScreen(
+            call = ActiveCallState(
+                callId = "preview-active",
+                peer = "446432799934",
+                peerDisplayName = "Kingvilly",
+                peerAvatarUrl = null,
+                direction = "incoming",
+                phase = "active",
+                ratePerSecond = 0L,
+                isFreeContact = true,
+                budgetUsdc = 0.0,
+                seconds = 42,
+                audioConnected = true,
+            ),
+            onAccept = {},
+            onDecline = {},
+            onEnd = {},
+            onCallAgain = {},
+            onDismissEnded = {},
+        )
+    }
 }

@@ -126,8 +126,19 @@ class NominoApi(context: Context) {
         }
     }
 
-    suspend fun exchangeNativeCode(code: String) {
-        requestJson("/auth/native-exchange", "POST", JSONObject().put("code", code))
+    suspend fun exchangeNativeCode(code: String): String? {
+        val obj = JSONObject(requestJson("/auth/native-exchange", "POST", JSONObject().put("code", code)))
+        return obj.optString("refreshToken").takeIf { it.isNotBlank() && it != "null" }
+    }
+
+    suspend fun refreshNativeSession(refreshToken: String) {
+        requestJson("/auth/native-refresh", "POST", JSONObject().put("refreshToken", refreshToken))
+    }
+
+    suspend fun revokeNativeRefresh(refreshToken: String) {
+        runCatching {
+            requestJson("/auth/native-revoke", "POST", JSONObject().put("refreshToken", refreshToken))
+        }
     }
 
     suspend fun getAccount(): NominoAccount {
@@ -140,6 +151,7 @@ class NominoApi(context: Context) {
             ratePerSecond = obj.optString("ratePerSecond").takeIf { it.isNotBlank() && it != "null" },
             rateConfirmed = obj.optBoolean("rateConfirmed", true),
             address = obj.optString("address").takeIf { it.isNotBlank() && it != "null" },
+            email = obj.optString("email").takeIf { it.isNotBlank() && it != "null" },
         )
     }
 

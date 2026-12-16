@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { CALL } from '../../../../packages/shared/src/config/call.ts'
 import { dialTarget } from '../../../../packages/shared/src/nomino-id.ts'
 import { getSession, issueWsTicket } from '../auth/index.ts'
+import { getPrivyWallets, privyConfigured } from '../auth/privy.ts'
 import { pushKey, validPushEndpoint } from './push.ts'
 import { config } from '../config.ts'
 import { db, kv, rateLimited } from '../db/index.ts'
@@ -11,7 +12,7 @@ import { usernameProblem } from '../ledger/users.ts'
 import { registerHttpSignaling } from './http-signaling.ts'
 import { ensureIdentity } from './identity.ts'
 
-export const profileSelect = 'id,nomino_id,handle,display_name,rate_per_second,rate_confirmed,address,avatar_url'
+export const profileSelect = 'id,nomino_id,handle,display_name,email,rate_per_second,rate_confirmed,address,avatar_url'
 export function publicRate(row: { rate_per_second: string | null }) {
   return row.rate_per_second ?? String(CALL.DEFAULT_RATE_PER_SECOND)
 }
@@ -182,11 +183,20 @@ export async function registerWeb(app: FastifyInstance) {
   app.get('/web/account', { preHandler: signed }, async (req) => {
     const uid = req.session!.userId
     await ensureIdentity(uid)
-    const p = (await db().query(`select ${profileSelect} from users where id=$1`, [uid])).rows[0]
+    const p = (await db().query(`select ${profileSelect}, privy_did from users where id=$1`, [uid])).rows[0]
+    let email: string | null = p.email ?? null
+    if (!email && p.privy_did && privyConfigured()) {
+      const info = await getPrivyWallets(p.privy_did).catch(() => null)
+      if (info?.email) {
+        email = info.email
+        await db().query('update users set email=$2 where id=$1', [uid, email]).catch(() => undefined)
+      }
+    }
     return {
       nominoId: p.nomino_id,
       handle: p.handle,
       displayName: p.display_name,
+      email,
       ratePerSecond: p.rate_per_second,
       rateConfirmed: p.rate_confirmed,
       address: p.address,

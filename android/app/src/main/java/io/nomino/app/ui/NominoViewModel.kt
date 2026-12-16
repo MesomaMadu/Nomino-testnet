@@ -2,8 +2,10 @@ package io.nomino.app.ui
 
 import android.app.Application
 import android.content.Context
+import android.hardware.biometrics.BiometricManager
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import io.nomino.app.audio.CallNotificationBridge
 import io.nomino.app.audio.IncomingCallNotifier
 import io.nomino.app.audio.NativeAudioController
 import io.nomino.app.audio.WebRtcCallEngine
@@ -15,6 +17,7 @@ import io.nomino.app.data.NominoContact
 import io.nomino.app.data.NominoRecent
 import io.nomino.app.data.NominoTab
 import io.nomino.app.data.OnboardingStep
+import io.nomino.app.data.SavedDeviceAccount
 import io.nomino.app.data.UserLookupResult
 import io.nomino.app.data.WalletKeyDerivation
 import io.nomino.app.data.WalletSetupChoice
@@ -28,6 +31,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 
@@ -68,10 +72,15 @@ data class NominoUiState(
     val contactLookupQuery: String = "",
     val contactLookupLoading: Boolean = false,
     val contactLookupResult: UserLookupResult? = null,
-    // Optional Biometric Lock for already-registered users
+    // Optional Biometric Lock & Returning-User Logged-in Email Modal
     val biometricAvailable: Boolean = false,
-    val biometricEnabled: Boolean = false,
+    val biometricEnabled: Boolean = true,
     val biometricLocked: Boolean = false,
+    val biometricPromptNonce: Int = 0,
+    val biometricError: String? = null,
+    val savedAccounts: List<SavedDeviceAccount> = emptyList(),
+    val selectedSavedAccountId: String? = null,
+    val unlockingAccount: Boolean = false,
 )
 
 class NominoViewModel(application: Application) : AndroidViewModel(application) {
@@ -95,6 +104,8 @@ class NominoViewModel(application: Application) : AndroidViewModel(application) 
     private var lastSignalId: Long = 0L
     private var activeCallStartedAtMs: Long = 0L
     private var deliveredCallId: String? = null
+    private var pendingPickedGoogleEmail: String? = null
+    private var pendingAutoAnswerCallId: String? = null
 
     private val rtcEngine = WebRtcCallEngine(
         context = appContext,
@@ -141,77 +152,486 @@ class NominoViewModel(application: Application) : AndroidViewModel(application) 
 
     init {
         bootstrap()
+        observeCallNotificationActions()
     }
 
-    private fun bootstrap() {
+    private fun observeCallNotificationActions() {
         viewModelScope.launch {
-            if (!api.hasStoredSession()) {
-                _state.update { it.copy(booting = false, step = OnboardingStep.WELCOME) }
-                return@launch
+            CallNotificationBridge.consumePending()?.let { pending ->
+                handleNotificationCallAction(pending.action, pending.callId)
             }
-            try {
-                val account = api.getAccount()
-                val isRegistered = !account.handle.isNullOrBlank() && !account.address.isNullOrBlank()
-                if (isRegistered) {
-                    prefs.edit().putBoolean("onboarding_complete_${account.nominoId}", true).apply()
-                }
-                val targetStep = when {
-                    account.handle.isNullOrBlank() -> OnboardingStep.CHOOSE_USERNAME
-                    account.address.isNullOrBlank() -> OnboardingStep.WALLET_SETUP
-                    else -> OnboardingStep.DASHBOARD
-                }
-                val bioEnabled = isRegistered && prefs.getBoolean("biometric_enabled_${account.nominoId}", false)
-                _state.update {
-                    it.copy(
-                        booting = false,
-                        account = account,
-                        usernameDraft = account.handle.orEmpty(),
-                        step = targetStep,
-                        biometricEnabled = bioEnabled,
-                        biometricLocked = bioEnabled && it.biometricAvailable,
-                    )
-                }
-                loadWorkspaceData(account)
-                startSignalingLoop()
-            } catch (_: Exception) {
-                _state.update { it.copy(booting = false, account = null, step = OnboardingStep.WELCOME, biometricLocked = false) }
+            CallNotificationBridge.actions.collect { event ->
+                handleNotificationCallAction(event.action, event.callId)
             }
         }
     }
 
-    // --- 6-Step Onboarding Navigation ---
+    fun handleNotificationCallAction(action: String, callId: String) {
+        val current = _state.value.activeCall
+        when (action) {
+            IncomingCallNotifier.ACTION_DECLINE_CALL -> {
+                if (current != null && (callId.isBlank() || current.callId == callId)) {
+                    declineIncomingCall()
+                } else {
+                    notifier.stopRinging()
+                }
+            }
+            IncomingCallNotifier.ACTION_END_CALL -> {
+                if (current != null && (callId.isBlank() || current.callId == callId)) {
+                    endCall()
+                } else {
+                    notifier.stopRinging()
+                }
+            }
+            IncomingCallNotifier.ACTION_ANSWER_CALL -> {
+                if (current != null && current.isIncomingRinging && (callId.isBlank() || current.callId == callId)) {
+                    pendingAutoAnswerCallId = null
+                    acceptIncomingCall()
+                } else if (callId.isNotBlank()) {
+                    pendingAutoAnswerCallId = callId
+                }
+            }
+        }
+    }
+
+    private fun checkDeviceBiometrics(): Boolean {
+        val manager = appContext.getSystemService(BiometricManager::class.java) ?: return false
+        val authenticators =
+            BiometricManager.Authenticators.BIOMETRIC_STRONG or
+                BiometricManager.Authenticators.BIOMETRIC_WEAK or
+                BiometricManager.Authenticators.DEVICE_CREDENTIAL
+        return manager.canAuthenticate(authenticators) == BiometricManager.BIOMETRIC_SUCCESS
+    }
+
+    private fun loadSavedAccounts(): List<SavedDeviceAccount> {
+        val raw = prefs.getString("saved_accounts_v1", null) ?: return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val id = o.optString("nominoId").trim()
+                    if (id.isBlank()) continue
+                    add(
+                        SavedDeviceAccount(
+                            nominoId = id,
+                            email = o.optString("email").takeIf { it.isNotBlank() && it != "null" },
+                            handle = o.optString("handle").takeIf { it.isNotBlank() && it != "null" },
+                            displayName = o.optString("displayName").takeIf { it.isNotBlank() && it != "null" },
+                            avatarUrl = o.optString("avatarUrl").takeIf { it.isNotBlank() && it != "null" },
+                            address = o.optString("address").takeIf { it.isNotBlank() && it != "null" },
+                            refreshToken = o.optString("refreshToken").takeIf { it.isNotBlank() && it != "null" },
+                            lastUsedAtMs = o.optLong("lastUsedAtMs", 0L),
+                        ),
+                    )
+                }
+            }.sortedByDescending { it.lastUsedAtMs }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun persistSavedAccounts(list: List<SavedDeviceAccount>, activeId: String? = null) {
+        val arr = JSONArray()
+        for (item in list.take(8)) {
+            arr.put(
+                JSONObject()
+                    .put("nominoId", item.nominoId)
+                    .put("email", item.email ?: JSONObject.NULL)
+                    .put("handle", item.handle ?: JSONObject.NULL)
+                    .put("displayName", item.displayName ?: JSONObject.NULL)
+                    .put("avatarUrl", item.avatarUrl ?: JSONObject.NULL)
+                    .put("address", item.address ?: JSONObject.NULL)
+                    .put("refreshToken", item.refreshToken ?: JSONObject.NULL)
+                    .put("lastUsedAtMs", item.lastUsedAtMs),
+            )
+        }
+        val editor = prefs.edit().putString("saved_accounts_v1", arr.toString())
+        if (activeId != null) {
+            editor.putString("active_account_id", activeId)
+        }
+        editor.apply()
+    }
+
+    private fun upsertSavedAccount(
+        account: NominoAccount,
+        newRefreshToken: String? = null,
+        fallbackEmail: String? = null,
+    ): List<SavedDeviceAccount> {
+        val existingList = loadSavedAccounts()
+        val prev = existingList.find { it.nominoId == account.nominoId }
+        val resolvedEmail = account.email?.takeIf { it.isNotBlank() }
+            ?: fallbackEmail?.takeIf { it.isNotBlank() }
+            ?: prev?.email
+        val updated = SavedDeviceAccount(
+            nominoId = account.nominoId,
+            email = resolvedEmail,
+            handle = account.handle ?: prev?.handle,
+            displayName = account.displayName ?: prev?.displayName,
+            avatarUrl = account.avatarUrl ?: prev?.avatarUrl,
+            address = account.address ?: prev?.address,
+            refreshToken = newRefreshToken ?: prev?.refreshToken,
+            lastUsedAtMs = System.currentTimeMillis(),
+        )
+        val merged = (listOf(updated) + existingList.filterNot { it.nominoId == account.nominoId })
+            .sortedByDescending { it.lastUsedAtMs }
+        persistSavedAccounts(merged, activeId = account.nominoId)
+        return merged
+    }
+
+    private fun SavedDeviceAccount.toCachedAccount(): NominoAccount = NominoAccount(
+        nominoId = nominoId,
+        handle = handle,
+        displayName = displayName,
+        avatarUrl = avatarUrl,
+        ratePerSecond = null,
+        rateConfirmed = true,
+        address = address,
+        email = email,
+    )
+
+    private fun isBiometricPrefEnabled(nominoId: String, bioAvailable: Boolean): Boolean {
+        val key = "biometric_enabled_$nominoId"
+        return if (prefs.contains(key)) {
+            prefs.getBoolean(key, bioAvailable)
+        } else {
+            // Enable biometrics by default on returning accounts when device supports it
+            bioAvailable
+        }
+    }
+
+    private fun bootstrap() {
+        viewModelScope.launch {
+            val bioAvail = checkDeviceBiometrics()
+            val saved = loadSavedAccounts()
+            val activeSavedId = prefs.getString("active_account_id", null)
+            val primarySaved = saved.find { it.nominoId == activeSavedId } ?: saved.firstOrNull()
+
+            // Try to fetch live account using existing session cookie, or silently restore via 90-day refresh token
+            var liveAccount: NominoAccount? = null
+            if (api.hasStoredSession()) {
+                liveAccount = runCatching { api.getAccount() }.getOrNull()
+            }
+            if (liveAccount == null && !primarySaved?.refreshToken.isNullOrBlank()) {
+                val restored = runCatching {
+                    api.refreshNativeSession(primarySaved!!.refreshToken!!)
+                    api.getAccount()
+                }.getOrNull()
+                if (restored != null) {
+                    liveAccount = restored
+                }
+            }
+
+            if (liveAccount != null) {
+                val mergedSaved = upsertSavedAccount(liveAccount, fallbackEmail = primarySaved?.email)
+                val hydratedAccount = liveAccount.copy(
+                    email = liveAccount.email ?: mergedSaved.find { it.nominoId == liveAccount.nominoId }?.email,
+                )
+                val isRegistered = !hydratedAccount.handle.isNullOrBlank() && !hydratedAccount.address.isNullOrBlank()
+                if (isRegistered) {
+                    prefs.edit().putBoolean("onboarding_complete_${hydratedAccount.nominoId}", true).apply()
+                }
+                val bioEnabled = isRegistered && isBiometricPrefEnabled(hydratedAccount.nominoId, bioAvail)
+                val targetStep = when {
+                    hydratedAccount.handle.isNullOrBlank() -> OnboardingStep.CHOOSE_USERNAME
+                    hydratedAccount.address.isNullOrBlank() -> OnboardingStep.WALLET_SETUP
+                    // Always open registered returning users on the default Logged-in Email Modal (with Biometrics!)
+                    else -> OnboardingStep.RETURNING_LOCK
+                }
+                _state.update {
+                    it.copy(
+                        booting = false,
+                        account = hydratedAccount,
+                        usernameDraft = hydratedAccount.handle.orEmpty(),
+                        step = targetStep,
+                        savedAccounts = mergedSaved,
+                        selectedSavedAccountId = hydratedAccount.nominoId,
+                        biometricAvailable = bioAvail,
+                        biometricEnabled = bioEnabled,
+                        biometricLocked = targetStep == OnboardingStep.RETURNING_LOCK,
+                        biometricPromptNonce = if (targetStep == OnboardingStep.RETURNING_LOCK && bioAvail && bioEnabled) {
+                            it.biometricPromptNonce + 1
+                        } else it.biometricPromptNonce,
+                    )
+                }
+                loadWorkspaceData(hydratedAccount)
+                startSignalingLoop()
+                return@launch
+            }
+
+            // Offline / expired cookie, but we STILL have a remembered registered account on this phone:
+            // Show the Logged-in Email Modal instead of dumping the user back to "Get started"!
+            if (primarySaved != null && !primarySaved.handle.isNullOrBlank() && !primarySaved.address.isNullOrBlank()) {
+                val cached = primarySaved.toCachedAccount()
+                val bioEnabled = isBiometricPrefEnabled(cached.nominoId, bioAvail)
+                _state.update {
+                    it.copy(
+                        booting = false,
+                        account = cached,
+                        usernameDraft = cached.handle.orEmpty(),
+                        step = OnboardingStep.RETURNING_LOCK,
+                        savedAccounts = saved,
+                        selectedSavedAccountId = cached.nominoId,
+                        biometricAvailable = bioAvail,
+                        biometricEnabled = bioEnabled,
+                        biometricLocked = true,
+                        biometricPromptNonce = if (bioAvail && bioEnabled) it.biometricPromptNonce + 1 else it.biometricPromptNonce,
+                    )
+                }
+                return@launch
+            }
+
+            // Truly brand-new user (no session and no remembered account on device)
+            _state.update {
+                it.copy(
+                    booting = false,
+                    account = null,
+                    step = OnboardingStep.WELCOME,
+                    savedAccounts = saved,
+                    biometricAvailable = bioAvail,
+                    biometricLocked = false,
+                )
+            }
+        }
+    }
+
+    // --- 6-Step Onboarding & Returning-User Account Navigation ---
 
     fun proceedFromWelcome() {
         _state.update { it.copy(step = OnboardingStep.SIGN_IN, authError = null) }
     }
 
     fun backToWelcome() {
-        _state.update { it.copy(step = OnboardingStep.WELCOME, authError = null, signingIn = false) }
+        val hasSaved = _state.value.savedAccounts.any { !it.handle.isNullOrBlank() && !it.address.isNullOrBlank() }
+        _state.update {
+            it.copy(
+                step = if (hasSaved) OnboardingStep.RETURNING_LOCK else OnboardingStep.WELCOME,
+                authError = null,
+                signingIn = false,
+            )
+        }
     }
 
     fun markSigningIn() {
         _state.update { it.copy(signingIn = true, authError = null) }
     }
 
+    fun cancelSigningIn() {
+        _state.update { it.copy(signingIn = false) }
+    }
+
+    fun selectSavedAccount(nominoId: String) {
+        _state.update { it.copy(selectedSavedAccountId = nominoId, biometricError = null, authError = null) }
+    }
+
+    fun setBiometricError(message: String?) {
+        _state.update { it.copy(biometricError = message) }
+    }
+
+    /**
+     * Called after user picks a Google account from Android's native AccountManager chooser.
+     * If that Google email is already remembered on this phone with a valid refresh token,
+     * we sign in natively with ZERO browser redirect! Otherwise we invoke [onNeedsBrowserOAuth].
+     */
+    fun handlePickedGoogleAccount(
+        email: String,
+        onNeedsBrowserOAuth: (String) -> Unit,
+    ) {
+        val cleanEmail = email.trim().lowercase()
+        pendingPickedGoogleEmail = cleanEmail
+        val existing = loadSavedAccounts().find {
+            it.email?.equals(cleanEmail, ignoreCase = true) == true && !it.refreshToken.isNullOrBlank()
+        }
+        if (existing != null) {
+            viewModelScope.launch {
+                _state.update { it.copy(signingIn = true, authError = null, biometricError = null) }
+                try {
+                    api.refreshNativeSession(existing.refreshToken!!)
+                    val fresh = api.getAccount()
+                    val merged = upsertSavedAccount(fresh, newRefreshToken = existing.refreshToken, fallbackEmail = cleanEmail)
+                    val hydrated = fresh.copy(email = fresh.email ?: cleanEmail)
+                    val isRegistered = !hydrated.handle.isNullOrBlank() && !hydrated.address.isNullOrBlank()
+                    val bioAvail = _state.value.biometricAvailable
+                    val bioEnabled = isRegistered && isBiometricPrefEnabled(hydrated.nominoId, bioAvail)
+                    _state.update {
+                        it.copy(
+                            signingIn = false,
+                            unlockingAccount = false,
+                            account = hydrated,
+                            usernameDraft = hydrated.handle.orEmpty(),
+                            savedAccounts = merged,
+                            selectedSavedAccountId = hydrated.nominoId,
+                            biometricEnabled = bioEnabled,
+                            biometricLocked = false,
+                            step = when {
+                                hydrated.handle.isNullOrBlank() -> OnboardingStep.CHOOSE_USERNAME
+                                hydrated.address.isNullOrBlank() -> OnboardingStep.WALLET_SETUP
+                                else -> OnboardingStep.DASHBOARD
+                            },
+                        )
+                    }
+                    startSignalingLoop()
+                    if (isRegistered) loadWorkspaceData(hydrated)
+                    return@launch
+                } catch (_: Exception) {
+                    // Refresh token expired/revoked — fall through cleanly to browser OAuth with switch_account=1
+                }
+                _state.update { it.copy(signingIn = true) }
+                onNeedsBrowserOAuth(cleanEmail)
+            }
+        } else {
+            _state.update { it.copy(signingIn = true, authError = null) }
+            onNeedsBrowserOAuth(cleanEmail)
+        }
+    }
+
+    /**
+     * Unlocks the selected returning account from the Logged-in Email Modal straight into the Dashboard.
+     */
+    fun unlockReturningAccount(
+        onNeedsReauth: (String?) -> Unit,
+    ) {
+        val s = _state.value
+        val targetSaved = s.savedAccounts.find { it.nominoId == s.selectedSavedAccountId }
+            ?: s.savedAccounts.firstOrNull()
+        val currentLive = s.account
+
+        // Fast path: live session already loaded for this exact account!
+        if (currentLive != null && (targetSaved == null || currentLive.nominoId == targetSaved.nominoId) && api.hasStoredSession()) {
+            _state.update {
+                it.copy(
+                    step = OnboardingStep.DASHBOARD,
+                    biometricLocked = false,
+                    biometricError = null,
+                    unlockingAccount = false,
+                )
+            }
+            startSignalingLoop()
+            loadWorkspaceData(currentLive)
+            return
+        }
+
+        val token = targetSaved?.refreshToken
+        if (token.isNullOrBlank()) {
+            onNeedsReauth(targetSaved?.email)
+            return
+        }
+
+        viewModelScope.launch {
+            _state.update { it.copy(unlockingAccount = true, biometricError = null, authError = null) }
+            try {
+                api.refreshNativeSession(token)
+                val fresh = api.getAccount()
+                val merged = upsertSavedAccount(fresh, newRefreshToken = token, fallbackEmail = targetSaved.email)
+                val hydrated = fresh.copy(email = fresh.email ?: targetSaved.email)
+                val bioEnabled = isBiometricPrefEnabled(hydrated.nominoId, _state.value.biometricAvailable)
+                _state.update {
+                    it.copy(
+                        unlockingAccount = false,
+                        account = hydrated,
+                        usernameDraft = hydrated.handle.orEmpty(),
+                        savedAccounts = merged,
+                        selectedSavedAccountId = hydrated.nominoId,
+                        biometricEnabled = bioEnabled,
+                        biometricLocked = false,
+                        step = when {
+                            hydrated.handle.isNullOrBlank() -> OnboardingStep.CHOOSE_USERNAME
+                            hydrated.address.isNullOrBlank() -> OnboardingStep.WALLET_SETUP
+                            else -> OnboardingStep.DASHBOARD
+                        },
+                    )
+                }
+                startSignalingLoop()
+                loadWorkspaceData(hydrated)
+            } catch (e: ApiException) {
+                _state.update { it.copy(unlockingAccount = false) }
+                if (e.statusCode == 401) {
+                    onNeedsReauth(targetSaved.email)
+                } else {
+                    _state.update { it.copy(biometricError = e.message ?: "Could not reconnect right now.") }
+                }
+            } catch (_: Exception) {
+                // Offline: let user view cached dashboard if available, or show calm error
+                if (currentLive != null) {
+                    _state.update {
+                        it.copy(
+                            unlockingAccount = false,
+                            biometricLocked = false,
+                            step = OnboardingStep.DASHBOARD,
+                        )
+                    }
+                    showToast("Offline — reconnecting when network returns.")
+                } else {
+                    _state.update {
+                        it.copy(
+                            unlockingAccount = false,
+                            biometricError = "Check your internet connection and try again.",
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun openSignInForAnotherAccount() {
+        _state.update { it.copy(step = OnboardingStep.SIGN_IN, authError = null, biometricError = null, signingIn = false) }
+    }
+
+    fun removeSavedAccount(nominoId: String) {
+        viewModelScope.launch {
+            val currentList = loadSavedAccounts()
+            val target = currentList.find { it.nominoId == nominoId }
+            if (!target?.refreshToken.isNullOrBlank()) {
+                api.revokeNativeRefresh(target!!.refreshToken!!)
+            }
+            val remaining = currentList.filterNot { it.nominoId == nominoId }
+            persistSavedAccounts(remaining, activeId = remaining.firstOrNull()?.nominoId ?: "")
+            if (_state.value.account?.nominoId == nominoId) {
+                stopSignalingLoop()
+                api.logout()
+            }
+            val next = remaining.firstOrNull()
+            _state.update {
+                it.copy(
+                    savedAccounts = remaining,
+                    selectedSavedAccountId = next?.nominoId,
+                    account = if (it.account?.nominoId == nominoId) next?.toCachedAccount() else it.account,
+                    step = if (remaining.isEmpty()) OnboardingStep.WELCOME else OnboardingStep.RETURNING_LOCK,
+                    biometricLocked = remaining.isNotEmpty(),
+                )
+            }
+        }
+    }
+
     fun onAuthCodeReceived(code: String) {
         viewModelScope.launch {
-            _state.update { it.copy(signingIn = true, authError = null) }
+            _state.update { it.copy(signingIn = true, authError = null, biometricError = null) }
             try {
-                api.exchangeNativeCode(code)
+                val refreshToken = api.exchangeNativeCode(code)
                 val account = api.getAccount()
-                val needsUsername = account.handle.isNullOrBlank()
-                val needsWallet = account.address.isNullOrBlank()
+                val mergedSaved = upsertSavedAccount(
+                    account = account,
+                    newRefreshToken = refreshToken,
+                    fallbackEmail = pendingPickedGoogleEmail,
+                )
+                val resolvedEmail = account.email ?: pendingPickedGoogleEmail ?: mergedSaved.find { it.nominoId == account.nominoId }?.email
+                val hydratedAccount = account.copy(email = resolvedEmail)
+                pendingPickedGoogleEmail = null
+
+                val needsUsername = hydratedAccount.handle.isNullOrBlank()
+                val needsWallet = hydratedAccount.address.isNullOrBlank()
                 val isRegistered = !needsUsername && !needsWallet
                 if (isRegistered) {
-                    prefs.edit().putBoolean("onboarding_complete_${account.nominoId}", true).apply()
+                    prefs.edit().putBoolean("onboarding_complete_${hydratedAccount.nominoId}", true).apply()
                 }
-                val bioEnabled = isRegistered && prefs.getBoolean("biometric_enabled_${account.nominoId}", false)
+                val bioAvail = _state.value.biometricAvailable
+                val bioEnabled = isRegistered && isBiometricPrefEnabled(hydratedAccount.nominoId, bioAvail)
 
                 _state.update {
                     it.copy(
                         signingIn = false,
-                        account = account,
-                        usernameDraft = account.handle.orEmpty(),
+                        account = hydratedAccount,
+                        usernameDraft = hydratedAccount.handle.orEmpty(),
+                        savedAccounts = mergedSaved,
+                        selectedSavedAccountId = hydratedAccount.nominoId,
                         biometricEnabled = bioEnabled,
                         biometricLocked = false,
                         step = when {
@@ -223,7 +643,7 @@ class NominoViewModel(application: Application) : AndroidViewModel(application) 
                 }
                 startSignalingLoop()
                 if (isRegistered) {
-                    loadWorkspaceData(account)
+                    loadWorkspaceData(hydratedAccount)
                 }
             } catch (e: Exception) {
                 _state.update {
@@ -359,8 +779,19 @@ class NominoViewModel(application: Application) : AndroidViewModel(application) 
                 // Stage 4: Activating Arc Testnet CallEscrow & WebRTC presence
                 _state.update { it.copy(provisioningStage = 4) }
                 val freshAccount = api.getAccount()
-                _state.update { it.copy(account = freshAccount, pendingAvatarDataUrl = null) }
-                loadWorkspaceData(freshAccount)
+                val mergedSaved = upsertSavedAccount(freshAccount, fallbackEmail = _state.value.account?.email)
+                val hydrated = freshAccount.copy(
+                    email = freshAccount.email ?: mergedSaved.find { it.nominoId == freshAccount.nominoId }?.email,
+                )
+                _state.update {
+                    it.copy(
+                        account = hydrated,
+                        savedAccounts = mergedSaved,
+                        selectedSavedAccountId = hydrated.nominoId,
+                        pendingAvatarDataUrl = null,
+                    )
+                }
+                loadWorkspaceData(hydrated)
                 delay(720)
 
                 _state.update { it.copy(step = OnboardingStep.ACCOUNT_READY) }
@@ -414,12 +845,36 @@ class NominoViewModel(application: Application) : AndroidViewModel(application) 
             _state.update { it.copy(refreshing = true) }
             try {
                 val account = api.getAccount()
-                _state.update { it.copy(account = account) }
-                loadWorkspaceData(account)
+                val merged = upsertSavedAccount(account, fallbackEmail = _state.value.account?.email)
+                val hydrated = account.copy(email = account.email ?: merged.find { it.nominoId == account.nominoId }?.email)
+                _state.update { it.copy(account = hydrated, savedAccounts = merged) }
+                loadWorkspaceData(hydrated)
             } catch (e: ApiException) {
                 if (e.statusCode == 401) {
+                    val saved = loadSavedAccounts()
+                    val active = saved.find { it.nominoId == _state.value.account?.nominoId } ?: saved.firstOrNull()
+                    if (!active?.refreshToken.isNullOrBlank()) {
+                        val recovered = runCatching {
+                            api.refreshNativeSession(active!!.refreshToken!!)
+                            api.getAccount()
+                        }.getOrNull()
+                        if (recovered != null) {
+                            val merged = upsertSavedAccount(recovered, newRefreshToken = active?.refreshToken, fallbackEmail = active?.email)
+                            val hydrated = recovered.copy(email = recovered.email ?: active?.email)
+                            _state.update { it.copy(account = hydrated, savedAccounts = merged) }
+                            loadWorkspaceData(hydrated)
+                            return@launch
+                        }
+                    }
                     stopSignalingLoop()
-                    _state.update { it.copy(account = null, step = OnboardingStep.WELCOME) }
+                    val hasSaved = saved.any { !it.handle.isNullOrBlank() && !it.address.isNullOrBlank() }
+                    _state.update {
+                        it.copy(
+                            savedAccounts = saved,
+                            step = if (hasSaved) OnboardingStep.RETURNING_LOCK else OnboardingStep.WELCOME,
+                            biometricLocked = hasSaved,
+                        )
+                    }
                 } else {
                     showToast(e.message ?: "Could not refresh.")
                 }
@@ -485,7 +940,9 @@ class NominoViewModel(application: Application) : AndroidViewModel(application) 
             try {
                 api.uploadAvatar(dataUrl)
                 val fresh = api.getAccount()
-                _state.update { it.copy(account = fresh) }
+                val merged = upsertSavedAccount(fresh, fallbackEmail = _state.value.account?.email)
+                val hydrated = fresh.copy(email = fresh.email ?: merged.find { it.nominoId == fresh.nominoId }?.email)
+                _state.update { it.copy(account = hydrated, savedAccounts = merged) }
                 showToast(if (dataUrl != null) "Profile photo synced." else "Profile photo removed.")
             } catch (e: Exception) {
                 showToast(e.message ?: "Could not update profile photo.")
@@ -573,6 +1030,14 @@ class NominoViewModel(application: Application) : AndroidViewModel(application) 
                             val freshContacts = runCatching { api.getContacts() }.getOrNull()
                             if (freshContacts != null) {
                                 _state.update { it.copy(contacts = freshContacts) }
+                            }
+                        }
+                    } catch (e: ApiException) {
+                        if (e.statusCode == 401) {
+                            val currentId = _state.value.account?.nominoId
+                            val token = loadSavedAccounts().find { it.nominoId == currentId }?.refreshToken
+                            if (!token.isNullOrBlank()) {
+                                runCatching { api.refreshNativeSession(token) }
                             }
                         }
                     } catch (_: Exception) {
@@ -703,15 +1168,35 @@ class NominoViewModel(application: Application) : AndroidViewModel(application) 
                     )
                 }
 
-                // Acknowledge incoming call delivery & ring with high-priority alert + user's device ringtone
-                if (direction == "incoming" && (phase == "calling" || phase == "ringing")) {
-                    if (phase == "calling" && deliveredCallId != callId) {
-                        deliveredCallId = callId
-                        sendSignal("call:delivered", callId)
+                // Keep Android CallStyle notification & device ringtone 100% in sync with live call state
+                when {
+                    direction == "incoming" && (phase == "calling" || phase == "ringing") -> {
+                        if (phase == "calling" && deliveredCallId != callId) {
+                            deliveredCallId = callId
+                            sendSignal("call:delivered", callId)
+                        }
+                        if (pendingAutoAnswerCallId == callId) {
+                            pendingAutoAnswerCallId = null
+                            notifier.showOngoingCall(callId, nextCall.peerLabel, "Connecting…", null)
+                            viewModelScope.launch(Dispatchers.IO) { audio.startCallAudio(nextCall.speaker) }
+                            sendSignal("call:answer", callId)
+                        } else {
+                            notifier.startRinging(callId, nextCall.peerLabel, nextCall.peerIdFormatted)
+                        }
                     }
-                    notifier.startRinging(callId, nextCall.peerLabel, nextCall.peerIdFormatted)
-                } else {
-                    notifier.stopRinging()
+                    direction == "outgoing" && (phase == "calling" || phase == "ringing") -> {
+                        notifier.showOngoingCall(callId, nextCall.peerLabel, "Calling…", null)
+                    }
+                    phase == "connecting" -> {
+                        notifier.showOngoingCall(callId, nextCall.peerLabel, "Connecting…", null)
+                    }
+                    phase == "active" -> {
+                        activeCallStartedAtMs = System.currentTimeMillis() - elapsedMs
+                        notifier.showOngoingCall(callId, nextCall.peerLabel, "On call", activeCallStartedAtMs)
+                    }
+                    else -> {
+                        notifier.stopRinging()
+                    }
                 }
 
                 // When call transitions to connecting, request TURN/STUN config and start audio routing off main thread
@@ -722,7 +1207,6 @@ class NominoViewModel(application: Application) : AndroidViewModel(application) 
 
                 // ONLY start counting seconds when server verifies phase == "active"!
                 if (phase == "active") {
-                    activeCallStartedAtMs = System.currentTimeMillis() - elapsedMs
                     rtcEngine.setMuted(nextCall.muted)
                     startActiveClockLoop(callId)
                 }
@@ -811,29 +1295,27 @@ class NominoViewModel(application: Application) : AndroidViewModel(application) 
             return
         }
         val callId = UUID.randomUUID().toString()
-        _state.update {
-            it.copy(
-                activeCall = ActiveCallState(
-                    callId = callId,
-                    peer = target,
-                    peerDisplayName = peerDisplayName,
-                    peerAvatarUrl = peerAvatarUrl,
-                    direction = "outgoing",
-                    phase = "calling",
-                    ratePerSecond = if (isFreeContact) 0L else ratePerSecond,
-                    isFreeContact = isFreeContact,
-                    budgetUsdc = if (isFreeContact) 0.0 else budgetUsdc,
-                    seconds = 0,
-                ),
-            )
-        }
+        val outgoing = ActiveCallState(
+            callId = callId,
+            peer = target,
+            peerDisplayName = peerDisplayName,
+            peerAvatarUrl = peerAvatarUrl,
+            direction = "outgoing",
+            phase = "calling",
+            ratePerSecond = if (isFreeContact) 0L else ratePerSecond,
+            isFreeContact = isFreeContact,
+            budgetUsdc = if (isFreeContact) 0.0 else budgetUsdc,
+            seconds = 0,
+        )
+        _state.update { it.copy(activeCall = outgoing) }
+        notifier.showOngoingCall(callId, outgoing.peerLabel, "Calling…", null)
         sendSignal("call:invite", callId, JSONObject().put("to", target))
     }
 
     fun acceptIncomingCall() {
         val c = _state.value.activeCall ?: return
         if (!c.isIncomingRinging) return
-        notifier.stopRinging()
+        notifier.showOngoingCall(c.callId, c.peerLabel, "Connecting…", null)
         viewModelScope.launch(Dispatchers.IO) { audio.startCallAudio(c.speaker) }
         sendSignal("call:answer", c.callId)
     }
@@ -914,7 +1396,9 @@ class NominoViewModel(application: Application) : AndroidViewModel(application) 
             try {
                 api.saveProfile(handle, displayName.trim(), ratePerSecond)
                 val updated = api.getAccount()
-                _state.update { it.copy(account = updated) }
+                val merged = upsertSavedAccount(updated, fallbackEmail = _state.value.account?.email)
+                val hydrated = updated.copy(email = updated.email ?: merged.find { it.nominoId == updated.nominoId }?.email)
+                _state.update { it.copy(account = hydrated, savedAccounts = merged) }
                 showToast("Account saved.")
             } catch (e: Exception) {
                 showToast(e.message ?: "Could not save account.")
@@ -951,8 +1435,7 @@ class NominoViewModel(application: Application) : AndroidViewModel(application) 
 
     fun setBiometricAvailable(available: Boolean) {
         _state.update { s ->
-            val shouldLock = s.step == OnboardingStep.DASHBOARD && s.biometricEnabled && available && s.biometricLocked
-            s.copy(biometricAvailable = available, biometricLocked = shouldLock)
+            s.copy(biometricAvailable = available)
         }
     }
 
@@ -965,29 +1448,51 @@ class NominoViewModel(application: Application) : AndroidViewModel(application) 
                 biometricLocked = false,
             )
         }
-        showToast(if (enabled) "Biometric lock enabled." else "Biometric lock disabled.")
+        showToast(if (enabled) "Biometric sign-in enabled." else "Biometric sign-in disabled.")
     }
 
     fun unlockBiometrics() {
-        _state.update { it.copy(biometricLocked = false) }
+        _state.update {
+            it.copy(
+                step = OnboardingStep.DASHBOARD,
+                biometricLocked = false,
+                biometricError = null,
+            )
+        }
     }
 
     fun lockIfBiometricsEnabled() {
         val s = _state.value
         if (s.step == OnboardingStep.DASHBOARD && s.biometricEnabled && s.biometricAvailable && s.activeCall == null) {
-            _state.update { it.copy(biometricLocked = true) }
+            _state.update {
+                it.copy(
+                    step = OnboardingStep.RETURNING_LOCK,
+                    biometricLocked = true,
+                    biometricError = null,
+                    biometricPromptNonce = it.biometricPromptNonce + 1,
+                )
+            }
         }
     }
 
     fun signOut() {
         viewModelScope.launch {
             val bioAvail = _state.value.biometricAvailable
+            val saved = loadSavedAccounts()
+            val currentId = _state.value.account?.nominoId
             stopSignalingLoop()
             api.logout()
+            val primary = saved.find { it.nominoId == currentId } ?: saved.firstOrNull()
+            val hasRegisteredSaved = primary != null && !primary.handle.isNullOrBlank() && !primary.address.isNullOrBlank()
             _state.value = NominoUiState(
                 booting = false,
-                step = OnboardingStep.WELCOME,
+                step = if (hasRegisteredSaved) OnboardingStep.RETURNING_LOCK else OnboardingStep.WELCOME,
+                account = if (hasRegisteredSaved) primary!!.toCachedAccount() else null,
+                savedAccounts = saved,
+                selectedSavedAccountId = primary?.nominoId,
                 biometricAvailable = bioAvail,
+                biometricEnabled = if (hasRegisteredSaved) isBiometricPrefEnabled(primary!!.nominoId, bioAvail) else bioAvail,
+                biometricLocked = hasRegisteredSaved,
             )
         }
     }

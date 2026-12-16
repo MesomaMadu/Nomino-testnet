@@ -482,27 +482,6 @@ fun NativeWorkspaceScreen(
                 )
             }
         }
-
-        // Real-Time Calling / Incoming Ringing / Active WebRTC Call Full-Screen Overlay
-        state.activeCall?.let { liveCall ->
-            NativeCallerScreen(
-                call = liveCall,
-                onAccept = onAcceptCall,
-                onDecline = onDeclineCall,
-                onEnd = onEndCall,
-                onCallAgain = {
-                    val peer = liveCall.peer
-                    val name = liveCall.peerDisplayName
-                    val avatar = liveCall.peerAvatarUrl
-                    val budget = liveCall.budgetUsdc
-                    val isFree = liveCall.isFreeContact
-                    val rate = liveCall.ratePerSecond
-                    onDismissEndedCall()
-                    onStartCall(peer, name, avatar, budget, isFree, rate)
-                },
-                onDismissEnded = onDismissEndedCall,
-            )
-        }
     }
 }
 
@@ -618,25 +597,16 @@ private fun OverviewTab(
                     .padding(end = 6.dp),
             ) {
                 NominoLogoMark(size = 38.dp, cornerRadius = 11.dp)
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "${liveTimeGreeting(now)}, ${account.displayTitle}",
-                        color = NominoInk,
-                        fontSize = 19.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = (-0.4).sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = "${formatLiveDateTime(now)} · ${account.handleLabel}",
-                        color = NominoBrand,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+                Text(
+                    text = "${liveTimeGreeting(now)}, ${account.displayTitle}",
+                    color = NominoInk,
+                    fontSize = 19.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = (-0.4).sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
             }
 
             Row(
@@ -961,6 +931,7 @@ private fun CallEscrowPanel(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Row(
+                    modifier = Modifier.weight(1f),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
@@ -978,7 +949,7 @@ private fun CallEscrowPanel(
                             modifier = Modifier.size(19.dp),
                         )
                     }
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text("Call Escrow", color = NominoInk, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                         Text(
                             text = if (lockedUsdc > 0.0) {
@@ -991,14 +962,23 @@ private fun CallEscrowPanel(
                         )
                     }
                 }
+                Spacer(Modifier.width(10.dp))
                 Column(horizontalAlignment = Alignment.End) {
                     Text(
                         text = String.format("%.2f", lockedUsdc),
                         color = if (lockedUsdc > 0.0) NominoGood else NominoInk,
                         fontSize = 20.sp,
                         fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false,
                     )
-                    Text("USDC locked", color = NominoMute, fontSize = 10.5.sp)
+                    Text(
+                        text = "USDC locked",
+                        color = NominoMute,
+                        fontSize = 10.5.sp,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
                 }
             }
 
@@ -1689,34 +1669,7 @@ private fun ContactsTab(
                             )
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(contact.title, color = NominoInk, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                ) {
-                                    Text(contact.subtitle, color = NominoMute, fontSize = 12.sp)
-                                    if (contact.online) {
-                                        Surface(
-                                            shape = CircleShape,
-                                            color = NominoMintSoft,
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                            ) {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(6.dp)
-                                                        .clip(CircleShape)
-                                                        .background(Color(0xFF10B981)),
-                                                )
-                                                Text("Active now", color = NominoGood, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
-                                            }
-                                        }
-                                    } else {
-                                        Text("· Offline", color = NominoMute, fontSize = 11.5.sp)
-                                    }
-                                }
+                                Text(contact.subtitle, color = NominoMute, fontSize = 12.sp)
                             }
                             IconButton(onClick = { onCallContact(contact) }) {
                                 Icon(Icons.Rounded.Call, contentDescription = "Call", tint = NominoBrand, modifier = Modifier.size(20.dp))

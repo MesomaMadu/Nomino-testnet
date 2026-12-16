@@ -15,6 +15,7 @@ data class NominoAccount(
     val ratePerSecond: String?,
     val rateConfirmed: Boolean,
     val address: String?,
+    val email: String? = null,
 ) {
     val formattedId: String
         get() = formatNominoId(nominoId)
@@ -137,6 +138,29 @@ data class ActiveCallState(
         get() = direction == "incoming" && (phase == "calling" || phase == "ringing")
 }
 
+data class SavedDeviceAccount(
+    val nominoId: String,
+    val email: String?,
+    val handle: String?,
+    val displayName: String?,
+    val avatarUrl: String?,
+    val address: String?,
+    val refreshToken: String?,
+    val lastUsedAtMs: Long = System.currentTimeMillis(),
+) {
+    val displayTitle: String
+        get() = displayName?.takeIf { it.isNotBlank() }
+            ?: handle?.takeIf { it.isNotBlank() }?.let { "@$it" }
+            ?: email?.substringBefore("@")?.takeIf { it.isNotBlank() }
+            ?: formatNominoId(nominoId)
+
+    val handleLabel: String
+        get() = handle?.takeIf { it.isNotBlank() }?.let { "@$it" } ?: formatNominoId(nominoId)
+
+    val emailLabel: String
+        get() = email?.takeIf { it.isNotBlank() } ?: handleLabel
+}
+
 enum class OnboardingStep {
     WELCOME,
     SIGN_IN,
@@ -144,6 +168,7 @@ enum class OnboardingStep {
     WALLET_SETUP,
     PROVISIONING,
     ACCOUNT_READY,
+    RETURNING_LOCK,
     DASHBOARD,
 }
 

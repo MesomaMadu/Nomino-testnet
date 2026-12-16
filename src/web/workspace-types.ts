@@ -4,6 +4,7 @@ export interface Account {
   nominoId: string
   handle?: string | null
   displayName?: string | null
+  email?: string | null
   avatarUrl?: string | null
   address?: string | null
   ratePerSecond?: string | null

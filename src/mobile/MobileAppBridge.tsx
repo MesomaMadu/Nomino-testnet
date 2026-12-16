@@ -29,6 +29,20 @@ function MobileClient() {
   const [emailBusy, setEmailBusy] = useState(false)
   const [revision, setRevision] = useState(0)
   const [nativeHandoffUrl, setNativeHandoffUrl] = useState<string | null>(null)
+  const [switchingAccount, setSwitchingAccount] = useState(() => {
+    const params = new URLSearchParams(window.location.search)
+    const hasOAuthReturn = params.has('privy_oauth_state') || params.has('privy_oauth_code')
+    return params.get('switch_account') === '1' && !hasOAuthReturn
+  })
+  const [nativeHint] = useState(() => {
+    const params = new URLSearchParams(window.location.search)
+    const hint = params.get('login_hint')?.trim()
+    if (hint) {
+      sessionStorage.setItem('nomino:native-hint', hint)
+      return hint
+    }
+    return sessionStorage.getItem('nomino:native-hint') || ''
+  })
   const [nativeMode] = useState(() => {
     const params = new URLSearchParams(window.location.search)
     if (params.get('native_auth') === '1') {
@@ -47,12 +61,13 @@ function MobileClient() {
   })
   const nativeOAuthStarted = useRef(false)
   const nativeHandoffStarted = useRef(false)
+  const nativeSwitchStarted = useRef(false)
   const qc = useQueryClient()
   const did = privy.user?.id
 
   const session = useQuery({
     queryKey: ['web-session', did, revision],
-    enabled: privy.ready && privy.authenticated && !!did,
+    enabled: privy.ready && privy.authenticated && !!did && !switchingAccount,
     staleTime: Infinity,
     retry: false,
     queryFn: async () => {
@@ -65,15 +80,32 @@ function MobileClient() {
 
   const account = useQuery({
     queryKey: ['account', did],
-    enabled: !!session.data,
+    enabled: !!session.data && !switchingAccount,
     queryFn: () => api<Account>('/web/account'),
     retry: false,
   })
 
-  const enabled = privy.ready && privy.authenticated && !!did && !!session.data && !!account.data
+  const enabled = privy.ready && privy.authenticated && !!did && !!session.data && !!account.data && !switchingAccount
+
+  // Clear any stale browser Privy session when the native app explicitly requests account selection.
+  useEffect(() => {
+    if (!nativeMode || !privy.ready || !switchingAccount || nativeSwitchStarted.current) return
+    nativeSwitchStarted.current = true
+    void (async () => {
+      try {
+        if (privy.authenticated) {
+          await api('/auth/logout', { method: 'POST' }).catch(() => {})
+          await privy.logout().catch(() => {})
+          qc.clear()
+        }
+      } finally {
+        setSwitchingAccount(false)
+      }
+    })()
+  }, [nativeMode, privy.ready, privy.authenticated, switchingAccount, privy, qc])
 
   useEffect(() => {
-    if (!nativeMode || !privy.ready || privy.authenticated || nativeOAuthStarted.current) return
+    if (!nativeMode || !privy.ready || switchingAccount || privy.authenticated || nativeOAuthStarted.current) return
     const provider = sessionStorage.getItem('nomino:native-provider')
     const hasOAuthReturn = window.location.search.includes('privy_oauth')
     if (provider === 'google' && !hasOAuthReturn) {
@@ -83,7 +115,7 @@ function MobileClient() {
         setAuthError('Tap Continue with Google below to finish signing in.')
       })
     }
-  }, [nativeMode, privy.ready, privy.authenticated, initOAuth])
+  }, [nativeMode, privy.ready, switchingAccount, privy.authenticated, initOAuth])
 
   useEffect(() => {
     if (!nativeMode || !enabled || nativeHandoffStarted.current) return
@@ -103,6 +135,7 @@ function MobileClient() {
         sessionStorage.removeItem('nomino:native-provider')
         sessionStorage.removeItem('nomino:native-direct')
         sessionStorage.removeItem('nomino:native-skip-wallet')
+        sessionStorage.removeItem('nomino:native-hint')
         const deepLink = `io.nomino.app://auth?code=${encodeURIComponent(code)}`
         setNativeHandoffUrl(deepLink)
         window.location.assign(deepLink)
@@ -226,7 +259,9 @@ function MobileClient() {
           </h1>
           <p className="mt-2 text-sm leading-relaxed text-[#9ca3af]">
             {openingGoogle
-              ? 'Choose the Google account on your phone to continue.'
+              ? nativeHint
+                ? `Continue with ${nativeHint} or choose another Google account.`
+                : 'Choose the Google account on your phone to continue.'
               : 'Your Google account is verified. Handing back to Nomino.'}
           </p>
           {nativeHandoffUrl ? (

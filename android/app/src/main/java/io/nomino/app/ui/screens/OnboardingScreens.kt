@@ -49,10 +49,12 @@ import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.MailOutline
 import androidx.compose.material.icons.rounded.PersonOutline
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -66,6 +68,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -92,6 +95,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.nomino.app.R
 import io.nomino.app.data.NominoAccount
+import io.nomino.app.data.SavedDeviceAccount
 import io.nomino.app.data.WalletSetupChoice
 import io.nomino.app.data.shortAddress
 import io.nomino.app.ui.theme.NominoBad
@@ -1434,5 +1438,370 @@ fun AccountReadyScreen(
         ) {
             Text("Go to Dashboard", fontSize = 16.sp, fontWeight = FontWeight.Bold)
         }
+    }
+}
+
+/**
+ * Default Returning-User Logged-in Email Modal shown when Nomino opens for already-registered users.
+ * Displays the user's logged-in email, lets them sign in with biometrics immediately, switch between
+ * saved accounts or device Google accounts, and never forces them back through "Get started".
+ */
+@Composable
+fun ReturningAccountModalScreen(
+    displayName: String,
+    emailLabel: String,
+    handleLabel: String,
+    avatarUrl: String?,
+    savedAccounts: List<SavedDeviceAccount>,
+    selectedAccountId: String?,
+    biometricAvailable: Boolean,
+    biometricRequired: Boolean,
+    unlocking: Boolean,
+    errorMessage: String?,
+    onSelectSavedAccount: (String) -> Unit,
+    onBiometricSignIn: () -> Unit,
+    onContinueWithoutBiometrics: () -> Unit,
+    onSwitchGoogleAccount: () -> Unit,
+    onUseEmailSignIn: () -> Unit,
+    onRemoveAccount: (String) -> Unit,
+) {
+    var confirmRemoveId by remember { mutableStateOf<String?>(null) }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xFFF6F8FB)),
+    ) {
+        // Subtle light-mode botanical emerald top radiance matching Nomino's brand
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            drawRect(
+                brush = Brush.verticalGradient(
+                    0.00f to Color(0xFFE7F7F0),
+                    0.34f to Color(0xFFF6F8FB),
+                    1.00f to Color(0xFFF6F8FB),
+                ),
+            )
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(NominoMint.copy(alpha = 0.22f), Color.Transparent),
+                    center = Offset(size.width * 0.5f, size.height * 0.14f),
+                    radius = size.width * 0.68f,
+                ),
+                center = Offset(size.width * 0.5f, size.height * 0.14f),
+                radius = size.width * 0.68f,
+            )
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Spacer(Modifier.height(26.dp))
+
+            // Brand header
+            NominoLogoMark(size = 54.dp, cornerRadius = 16.dp)
+            Spacer(Modifier.height(12.dp))
+            Text(
+                text = "Nomino",
+                color = NominoInk,
+                fontSize = 24.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = (-0.6).sp,
+            )
+
+            Spacer(Modifier.weight(1f))
+            Spacer(Modifier.height(24.dp))
+
+            // Elevated Logged-in Email Modal Sheet
+            Surface(
+                shape = RoundedCornerShape(28.dp),
+                color = Color.White,
+                border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
+                shadowElevation = 14.dp,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 22.dp, vertical = 24.dp),
+                ) {
+                    Text(
+                        text = "Welcome back",
+                        color = NominoInk,
+                        fontSize = 23.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = (-0.5).sp,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "Continue with your signed-in account or switch Google accounts on this device.",
+                        color = NominoMute,
+                        fontSize = 13.5.sp,
+                        lineHeight = 19.sp,
+                    )
+
+                    Spacer(Modifier.height(18.dp))
+
+                    val displayAccounts = if (savedAccounts.isNotEmpty()) {
+                        savedAccounts
+                    } else {
+                        listOf(
+                            SavedDeviceAccount(
+                                nominoId = selectedAccountId ?: "active",
+                                email = emailLabel.takeIf { it.contains("@") },
+                                handle = handleLabel.removePrefix("@").takeIf { it.isNotBlank() },
+                                displayName = displayName,
+                                avatarUrl = avatarUrl,
+                                address = null,
+                                refreshToken = null,
+                            ),
+                        )
+                    }
+
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        displayAccounts.forEach { acct ->
+                            val isSelected = acct.nominoId == (selectedAccountId ?: displayAccounts.first().nominoId)
+                            Surface(
+                                onClick = { onSelectSavedAccount(acct.nominoId) },
+                                shape = RoundedCornerShape(20.dp),
+                                color = if (isSelected) Color(0xFFF5F8FF) else NominoCanvas,
+                                border = BorderStroke(
+                                    width = if (isSelected) 1.5.dp else 1.dp,
+                                    color = if (isSelected) NominoBrand.copy(alpha = 0.55f) else NominoBorder,
+                                ),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 13.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    Box(modifier = Modifier.size(48.dp)) {
+                                        PeerAvatar(
+                                            name = acct.displayTitle,
+                                            avatarUrl = acct.avatarUrl,
+                                            size = 48.dp,
+                                            ringColor = if (isSelected) NominoMint else NominoBorder,
+                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.BottomEnd)
+                                                .size(13.dp)
+                                                .clip(CircleShape)
+                                                .background(Color(0xFF10B981))
+                                                .border(2.dp, Color.White, CircleShape),
+                                        )
+                                    }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = acct.displayTitle,
+                                            color = NominoInk,
+                                            fontSize = 15.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Spacer(Modifier.height(2.dp))
+                                        Text(
+                                            text = acct.emailLabel,
+                                            color = NominoMute,
+                                            fontSize = 13.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    if (isSelected) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(24.dp)
+                                                .clip(CircleShape)
+                                                .background(NominoBrand),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Check,
+                                                contentDescription = "Selected account",
+                                                tint = Color.White,
+                                                modifier = Modifier.size(14.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (!errorMessage.isNullOrBlank()) {
+                        Spacer(Modifier.height(14.dp))
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = NominoBadSoft,
+                            border = BorderStroke(1.dp, NominoBad.copy(alpha = 0.22f)),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                text = errorMessage,
+                                color = NominoBad,
+                                fontSize = 13.sp,
+                                lineHeight = 18.sp,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            )
+                        }
+                    }
+
+                    Spacer(Modifier.height(20.dp))
+
+                    // Primary CTA: Sign in with biometrics (or Continue if device has no biometrics enrolled)
+                    Button(
+                        onClick = onBiometricSignIn,
+                        enabled = !unlocking,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(56.dp),
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = NominoInk,
+                            contentColor = Color.White,
+                        ),
+                    ) {
+                        if (unlocking) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(20.dp),
+                                strokeWidth = 2.2.dp,
+                                color = Color.White,
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Text("Signing in…", fontSize = 15.5.sp, fontWeight = FontWeight.SemiBold)
+                        } else if (biometricAvailable) {
+                            Icon(
+                                imageVector = Icons.Rounded.Fingerprint,
+                                contentDescription = null,
+                                modifier = Modifier.size(21.dp),
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Text(
+                                text = "Sign in with biometrics",
+                                fontSize = 15.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        } else {
+                            Text(
+                                text = "Continue to Nomino",
+                                fontSize = 15.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    }
+
+                    // Optional direct continue when biometric lock isn't strictly required in Settings
+                    if (biometricAvailable && !biometricRequired) {
+                        Spacer(Modifier.height(10.dp))
+                        OutlinedButton(
+                            onClick = onContinueWithoutBiometrics,
+                            enabled = !unlocking,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(50.dp),
+                            shape = CircleShape,
+                            border = BorderStroke(1.dp, NominoBorder),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = NominoCanvas,
+                                contentColor = NominoInk,
+                            ),
+                        ) {
+                            Text("Continue without biometrics", fontSize = 14.5.sp, fontWeight = FontWeight.Medium)
+                        }
+                    }
+
+                    Spacer(Modifier.height(12.dp))
+
+                    // Switch Google account directly via Android's native device Google account chooser
+                    Surface(
+                        onClick = onSwitchGoogleAccount,
+                        enabled = !unlocking,
+                        shape = CircleShape,
+                        color = Color.White,
+                        border = BorderStroke(1.2.dp, Color(0xFFD5DCE8)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(52.dp),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                        ) {
+                            Image(
+                                painter = painterResource(id = R.drawable.ic_google_g),
+                                contentDescription = "Google",
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Text(
+                                text = "Choose another Google account",
+                                color = Color(0xFF1F1F1F),
+                                fontSize = 14.5.sp,
+                                fontWeight = FontWeight.Medium,
+                            )
+                        }
+                    }
+
+                    Spacer(Modifier.height(10.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        TextButton(onClick = onUseEmailSignIn, enabled = !unlocking) {
+                            Text("Use email code", color = NominoMute, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        }
+                        val removableId = selectedAccountId ?: savedAccounts.firstOrNull()?.nominoId
+                        if (!removableId.isNullOrBlank() && savedAccounts.isNotEmpty()) {
+                            TextButton(onClick = { confirmRemoveId = removableId }, enabled = !unlocking) {
+                                Text("Remove account", color = NominoBad.copy(alpha = 0.85f), fontSize = 13.sp)
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(12.dp))
+        }
+    }
+
+    if (confirmRemoveId != null) {
+        AlertDialog(
+            onDismissRequest = { confirmRemoveId = null },
+            containerColor = Color.White,
+            titleContentColor = NominoInk,
+            textContentColor = NominoMute,
+            title = { Text("Remove account from device?", fontWeight = FontWeight.SemiBold) },
+            text = {
+                Text("You can sign back in anytime using your Google account or email.")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val id = confirmRemoveId
+                        confirmRemoveId = null
+                        if (id != null) onRemoveAccount(id)
+                    },
+                ) {
+                    Text("Remove", color = NominoBad, fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmRemoveId = null }) {
+                    Text("Cancel", color = NominoMute)
+                }
+            },
+        )
     }
 }

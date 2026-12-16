@@ -69,18 +69,21 @@ export async function verifyPrivyToken(token: string): Promise<{ did: string } |
 export interface PrivyWallets {
   /** Embedded Ethereum wallets (created or imported through Privy), lowercase. */
   embedded: string[]
+  /** Primary verified email from Google OAuth or Email login, if present. */
+  email: string | null
 }
 
 interface LinkedAccount {
   type?: string
   address?: string
+  email?: string
   chain_type?: string
   wallet_client_type?: string
   wallet_client?: string
   connector_type?: string
 }
 
-/** Wallets Privy holds for this user. External wallets and smart wallets are not payers in version 1. */
+/** Wallets & verified email Privy holds for this user. External wallets and smart wallets are not payers in version 1. */
 export async function getPrivyWallets(did: string): Promise<PrivyWallets> {
   const { appId, appSecret, apiBase } = config.privy
   if (!appId || !appSecret) throw new Error('privy-not-configured')
@@ -91,13 +94,18 @@ export async function getPrivyWallets(did: string): Promise<PrivyWallets> {
     },
     signal: AbortSignal.timeout(8_000),
   })
-  if (res.status === 404) return { embedded: [] }
+  if (res.status === 404) return { embedded: [], email: null }
   if (!res.ok) throw new Error(`privy-user-${res.status}`)
   const body = (await res.json()) as { linked_accounts?: LinkedAccount[] }
-  const embedded = (body.linked_accounts ?? [])
+  const linked = body.linked_accounts ?? []
+  const embedded = linked
     .filter((a) => a.type === 'wallet' && typeof a.address === 'string' && /^0x[0-9a-fA-F]{40}$/.test(a.address))
     .filter((a) => (a.chain_type ?? 'ethereum') === 'ethereum')
     .filter((a) => /privy/i.test(String(a.wallet_client_type ?? a.wallet_client ?? '')) || a.connector_type === 'embedded')
     .map((a) => a.address!.toLowerCase())
-  return { embedded: [...new Set(embedded)] }
+  const googleEmail = linked.find((a) => a.type === 'google_oauth' && typeof a.email === 'string')?.email
+  const directEmail = linked.find((a) => a.type === 'email' && typeof a.address === 'string')?.address
+  const rawEmail = (googleEmail ?? directEmail ?? '').trim().toLowerCase()
+  const email = rawEmail.includes('@') ? rawEmail : null
+  return { embedded: [...new Set(embedded)], email }
 }

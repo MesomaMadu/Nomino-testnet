@@ -65,3 +65,10 @@ export const nativeExchangeBody = {
   required: ['code'],
   properties: { code: { type: 'string', pattern: '^[A-Za-z0-9_-]{32,128}$' } },
 } as const
+
+export const nativeRefreshBody = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['refreshToken'],
+  properties: { refreshToken: { type: 'string', pattern: '^[A-Za-z0-9_-]{32,128}$' } },
+} as const

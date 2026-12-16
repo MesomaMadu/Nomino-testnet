@@ -1,6 +1,8 @@
 package io.nomino.app
 
 import android.Manifest
+import android.accounts.AccountManager
+import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
@@ -48,14 +50,16 @@ import androidx.core.content.ContextCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.lifecycleScope
 import io.nomino.app.audio.IncomingCallNotifier
+import io.nomino.app.audio.NominoCallPresenceService
 import io.nomino.app.data.OnboardingStep
 import io.nomino.app.ui.NominoViewModel
 import io.nomino.app.ui.screens.AccountReadyScreen
-import io.nomino.app.ui.screens.BiometricLockScreen
 import io.nomino.app.ui.screens.ChooseUsernameStepScreen
+import io.nomino.app.ui.screens.NativeCallerScreen
 import io.nomino.app.ui.screens.NativeWorkspaceScreen
 import io.nomino.app.ui.screens.PrivySignInStepScreen
 import io.nomino.app.ui.screens.ProvisioningAnimationScreen
+import io.nomino.app.ui.screens.ReturningAccountModalScreen
 import io.nomino.app.ui.screens.WalletSetupStepScreen
 import io.nomino.app.ui.screens.WelcomeStepScreen
 import io.nomino.app.ui.theme.NominoBrand
@@ -74,6 +78,26 @@ class MainActivity : ComponentActivity() {
     private var backgroundAllowed by mutableStateOf(false)
     private var notificationsAllowed by mutableStateOf(false)
     private var lastPausedAtMs: Long = 0L
+    private var biometricPromptInFlight: Boolean = false
+    private var activeBiometricCancel: CancellationSignal? = null
+    private var lastAutoPromptNonce: Int = 0
+
+    private val googleAccountPickerLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val email = result.data?.getStringExtra(AccountManager.KEY_ACCOUNT_NAME)?.trim()
+            if (!email.isNullOrBlank()) {
+                viewModel.handlePickedGoogleAccount(email) { fallbackEmail ->
+                    openDirectGoogleCustomTab(loginHint = fallbackEmail)
+                }
+            } else {
+                openDirectGoogleCustomTab(loginHint = null)
+            }
+        } else {
+            viewModel.cancelSigningIn()
+        }
+    }
 
     private val micPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission(),
@@ -106,15 +130,38 @@ class MainActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
         )
-        handleDeepLink(intent)
+        handleIncomingIntent(intent)
         refreshSystemPermissions()
         viewModel.setBiometricAvailable(canUseBiometrics())
 
         setContent {
             NominoTheme {
                 val state by viewModel.state.collectAsState()
+                val hasActiveCall = state.activeCall != null
 
-                if (state.booting) {
+                // Priority Call Behavior: allow showing over lock screen ONLY while a call is ringing/active,
+                // and immediately cancel any in-flight biometric dialog so incoming calls ALWAYS come first!
+                LaunchedEffect(hasActiveCall) {
+                    setShowWhenLocked(hasActiveCall)
+                    setTurnScreenOn(hasActiveCall)
+                    if (hasActiveCall) {
+                        cancelActiveBiometricPrompt()
+                    }
+                }
+
+                // Keep lightweight background call-presence service active while user has a signed-in account
+                // so incoming calls ring & show heads-up notifications while user is in another app or locked.
+                val hasRegisteredAccount = state.account != null ||
+                    state.savedAccounts.any { !it.handle.isNullOrBlank() && !it.address.isNullOrBlank() }
+                LaunchedEffect(hasRegisteredAccount, notificationsAllowed) {
+                    if (hasRegisteredAccount && notificationsAllowed) {
+                        NominoCallPresenceService.start(this@MainActivity)
+                    } else if (!hasRegisteredAccount) {
+                        NominoCallPresenceService.stop(this@MainActivity)
+                    }
+                }
+
+                if (state.booting && !hasActiveCall) {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -134,21 +181,22 @@ class MainActivity : ComponentActivity() {
                     return@NominoTheme
                 }
 
-                // Slow, buttery-smooth SILK transitions across all 6 onboarding stages & Dashboard
-                AnimatedContent(
-                    targetState = state.step,
-                    transitionSpec = {
-                        val forward = targetState.ordinal >= initialState.ordinal
-                        (fadeIn(tween(960, easing = SilkEasing)) +
-                            slideInHorizontally(tween(1060, easing = SilkEasing)) { if (forward) it / 6 else -it / 6 } +
-                            scaleIn(initialScale = 0.985f, animationSpec = tween(1060, easing = SilkEasing)))
-                            .togetherWith(
-                                fadeOut(tween(640, easing = SilkEasing)) +
-                                    slideOutHorizontally(tween(720, easing = SilkEasing)) { if (forward) -it / 8 else it / 8 },
-                            )
-                    },
-                    label = "root_flow",
-                ) { step ->
+                Box(modifier = Modifier.fillMaxSize()) {
+                    // Slow, buttery-smooth SILK transitions across all onboarding stages, Logged-In Modal & Dashboard
+                    AnimatedContent(
+                        targetState = state.step,
+                        transitionSpec = {
+                            val forward = targetState.ordinal >= initialState.ordinal
+                            (fadeIn(tween(960, easing = SilkEasing)) +
+                                slideInHorizontally(tween(1060, easing = SilkEasing)) { if (forward) it / 6 else -it / 6 } +
+                                scaleIn(initialScale = 0.985f, animationSpec = tween(1060, easing = SilkEasing)))
+                                .togetherWith(
+                                    fadeOut(tween(640, easing = SilkEasing)) +
+                                        slideOutHorizontally(tween(720, easing = SilkEasing)) { if (forward) -it / 8 else it / 8 },
+                                )
+                        },
+                        label = "root_flow",
+                    ) { step ->
                     when (step) {
                         OnboardingStep.WELCOME -> WelcomeStepScreen(
                             onGetStarted = viewModel::proceedFromWelcome,
@@ -161,7 +209,7 @@ class MainActivity : ComponentActivity() {
                             onGoogleSignIn = { launchDirectGoogleSignIn() },
                             onEmailSignIn = {
                                 viewModel.markSigningIn()
-                                openCustomTab("https://usenomino.vercel.app/mobile?native_auth=1&provider=email&skip_wallet=1")
+                                openCustomTab("https://usenomino.vercel.app/mobile?native_auth=1&provider=email&skip_wallet=1&switch_account=1")
                             },
                         )
 
@@ -203,84 +251,166 @@ class MainActivity : ComponentActivity() {
                             }
                         }
 
+                        OnboardingStep.RETURNING_LOCK -> {
+                            val selectedSaved = state.savedAccounts.find { it.nominoId == state.selectedSavedAccountId }
+                                ?: state.savedAccounts.firstOrNull()
+                            val modalAccount = state.account
+                            val displayName = selectedSaved?.displayTitle ?: modalAccount?.displayTitle ?: "Nomino account"
+                            val emailLabel = selectedSaved?.emailLabel ?: modalAccount?.email ?: modalAccount?.handleLabel ?: ""
+                            val handleLabel = selectedSaved?.handleLabel ?: modalAccount?.handleLabel ?: ""
+                            val avatarUrl = selectedSaved?.avatarUrl ?: modalAccount?.avatarUrl
+
+                            val doUnlock: () -> Unit = {
+                                viewModel.unlockReturningAccount { reauthEmail ->
+                                    if (!reauthEmail.isNullOrBlank()) {
+                                        openDirectGoogleCustomTab(loginHint = reauthEmail)
+                                    } else {
+                                        launchDirectGoogleSignIn()
+                                    }
+                                }
+                            }
+
+                            val triggerBiometricSignIn: () -> Unit = {
+                                viewModel.setBiometricError(null)
+                                promptBiometricAuth(
+                                    title = "Sign in to Nomino",
+                                    subtitle = emailLabel.ifBlank { "Verify with fingerprint or face to continue" },
+                                    onSuccess = { doUnlock() },
+                                    onError = { msg -> viewModel.setBiometricError(msg) },
+                                )
+                            }
+
+                            // Auto-prompt biometrics cleanly once per modal open ONLY when no priority call is active
+                            LaunchedEffect(
+                                state.biometricPromptNonce,
+                                state.biometricAvailable,
+                                state.biometricEnabled,
+                                hasActiveCall,
+                            ) {
+                                if (!hasActiveCall &&
+                                    state.biometricAvailable &&
+                                    state.biometricEnabled &&
+                                    state.biometricPromptNonce > 0 &&
+                                    state.biometricPromptNonce != lastAutoPromptNonce
+                                ) {
+                                    lastAutoPromptNonce = state.biometricPromptNonce
+                                    kotlinx.coroutines.delay(260)
+                                    if (viewModel.state.value.activeCall == null) {
+                                        triggerBiometricSignIn()
+                                    }
+                                }
+                            }
+
+                            ReturningAccountModalScreen(
+                                displayName = displayName,
+                                emailLabel = emailLabel,
+                                handleLabel = handleLabel,
+                                avatarUrl = avatarUrl,
+                                savedAccounts = state.savedAccounts,
+                                selectedAccountId = selectedSaved?.nominoId ?: modalAccount?.nominoId,
+                                biometricAvailable = state.biometricAvailable,
+                                biometricRequired = state.biometricEnabled,
+                                unlocking = state.unlockingAccount || state.signingIn,
+                                errorMessage = state.biometricError ?: state.authError,
+                                onSelectSavedAccount = viewModel::selectSavedAccount,
+                                onBiometricSignIn = {
+                                    if (state.biometricAvailable) {
+                                        triggerBiometricSignIn()
+                                    } else {
+                                        doUnlock()
+                                    }
+                                },
+                                onContinueWithoutBiometrics = { doUnlock() },
+                                onSwitchGoogleAccount = { launchDirectGoogleSignIn() },
+                                onUseEmailSignIn = { viewModel.openSignInForAnotherAccount() },
+                                onRemoveAccount = { id -> viewModel.removeSavedAccount(id) },
+                            )
+                        }
+
                         OnboardingStep.DASHBOARD -> {
                             val acc = state.account
                             if (acc != null) {
-                                if (state.biometricLocked) {
-                                    LaunchedEffect(acc.nominoId) {
-                                        promptBiometricAuth(
-                                            title = "Unlock Nomino",
-                                            subtitle = "Verify with fingerprint or face to continue",
-                                            onSuccess = { viewModel.unlockBiometrics() },
-                                        )
-                                    }
-                                    BiometricLockScreen(
-                                        account = acc,
-                                        onUnlockClick = {
+                                NativeWorkspaceScreen(
+                                    state = state,
+                                    account = acc,
+                                    onSelectTab = viewModel::selectTab,
+                                    onRefreshAll = viewModel::refreshWorkspace,
+                                    onRefreshBalance = { viewModel.refreshBalance(userTriggered = true) },
+                                    onLockEscrow = viewModel::lockEscrowUsdc,
+                                    onReleaseEscrow = viewModel::releaseEscrowUsdc,
+                                    onPickProfilePhoto = { launchPhotoPicker() },
+                                    onDialQueryChange = viewModel::onDialQueryChange,
+                                    onClearDialLookup = viewModel::clearDialLookup,
+                                    onContactLookupChange = viewModel::onContactLookupChange,
+                                    onClearContactLookup = viewModel::clearContactLookup,
+                                    onStartCall = { target, peerName, peerAvatar, budget, isFree, rate ->
+                                        ensureMicPermission {
+                                            viewModel.startCall(target, peerName, peerAvatar, budget, isFree, rate)
+                                        }
+                                    },
+                                    onAcceptCall = {
+                                        ensureMicPermission { viewModel.acceptIncomingCall() }
+                                    },
+                                    onDeclineCall = viewModel::declineIncomingCall,
+                                    onToggleMute = viewModel::toggleMute,
+                                    onToggleSpeaker = viewModel::toggleSpeaker,
+                                    onEndCall = viewModel::endCall,
+                                    onDismissEndedCall = viewModel::dismissEndedCall,
+                                    onSaveProfile = viewModel::saveProfile,
+                                    onAddContact = viewModel::addContact,
+                                    onRemoveContact = viewModel::removeContact,
+                                    onOpenFaucet = { openCustomTab("https://faucet.circle.com") },
+                                    backgroundAllowed = backgroundAllowed,
+                                    notificationsAllowed = notificationsAllowed,
+                                    biometricAvailable = state.biometricAvailable,
+                                    biometricEnabled = state.biometricEnabled,
+                                    onToggleBiometrics = { enable ->
+                                        if (enable) {
                                             promptBiometricAuth(
-                                                title = "Unlock Nomino",
-                                                subtitle = "Verify with fingerprint or face to continue",
-                                                onSuccess = { viewModel.unlockBiometrics() },
+                                                title = "Enable biometric sign-in",
+                                                subtitle = "Confirm fingerprint or face unlock for Nomino",
+                                                onSuccess = { viewModel.setBiometricEnabled(true) },
                                             )
-                                        },
-                                        onSignOut = viewModel::signOut,
-                                    )
-                                } else {
-                                    NativeWorkspaceScreen(
-                                        state = state,
-                                        account = acc,
-                                        onSelectTab = viewModel::selectTab,
-                                        onRefreshAll = viewModel::refreshWorkspace,
-                                        onRefreshBalance = { viewModel.refreshBalance(userTriggered = true) },
-                                        onLockEscrow = viewModel::lockEscrowUsdc,
-                                        onReleaseEscrow = viewModel::releaseEscrowUsdc,
-                                        onPickProfilePhoto = { launchPhotoPicker() },
-                                        onDialQueryChange = viewModel::onDialQueryChange,
-                                        onClearDialLookup = viewModel::clearDialLookup,
-                                        onContactLookupChange = viewModel::onContactLookupChange,
-                                        onClearContactLookup = viewModel::clearContactLookup,
-                                        onStartCall = { target, peerName, peerAvatar, budget, isFree, rate ->
-                                            ensureMicPermission {
-                                                viewModel.startCall(target, peerName, peerAvatar, budget, isFree, rate)
-                                            }
-                                        },
-                                        onAcceptCall = {
-                                            ensureMicPermission { viewModel.acceptIncomingCall() }
-                                        },
-                                        onDeclineCall = viewModel::declineIncomingCall,
-                                        onToggleMute = viewModel::toggleMute,
-                                        onToggleSpeaker = viewModel::toggleSpeaker,
-                                        onEndCall = viewModel::endCall,
-                                        onDismissEndedCall = viewModel::dismissEndedCall,
-                                        onSaveProfile = viewModel::saveProfile,
-                                        onAddContact = viewModel::addContact,
-                                        onRemoveContact = viewModel::removeContact,
-                                        onOpenFaucet = { openCustomTab("https://faucet.circle.com") },
-                                        backgroundAllowed = backgroundAllowed,
-                                        notificationsAllowed = notificationsAllowed,
-                                        biometricAvailable = state.biometricAvailable,
-                                        biometricEnabled = state.biometricEnabled,
-                                        onToggleBiometrics = { enable ->
-                                            if (enable) {
-                                                promptBiometricAuth(
-                                                    title = "Enable biometric lock",
-                                                    subtitle = "Confirm fingerprint or face unlock for Nomino",
-                                                    onSuccess = { viewModel.setBiometricEnabled(true) },
-                                                )
-                                            } else {
-                                                viewModel.setBiometricEnabled(false)
-                                            }
-                                        },
-                                        onRequestBackgroundPermission = { requestBackgroundPermission() },
-                                        onRequestNotificationPermission = { requestNotificationPermission() },
-                                        onReplayOnboarding = viewModel::replayOnboarding,
-                                        onSignOut = viewModel::signOut,
-                                        onClearToast = viewModel::clearToast,
-                                    )
-                                }
+                                        } else {
+                                            viewModel.setBiometricEnabled(false)
+                                        }
+                                    },
+                                    onRequestBackgroundPermission = { requestBackgroundPermission() },
+                                    onRequestNotificationPermission = { requestNotificationPermission() },
+                                    onReplayOnboarding = viewModel::replayOnboarding,
+                                    onSignOut = viewModel::signOut,
+                                    onClearToast = viewModel::clearToast,
+                                )
                             }
                         }
                     }
+                }
+
+                // PRIORITY CALL OVERLAY: Renders ABOVE Biometric Login Modal & Dashboard so incoming/active calls
+                // always work immediately (even before signing in with biometrics or from the lock screen).
+                state.activeCall?.let { liveCall ->
+                    NativeCallerScreen(
+                        call = liveCall,
+                        onAccept = {
+                            ensureMicPermission { viewModel.acceptIncomingCall() }
+                        },
+                        onDecline = viewModel::declineIncomingCall,
+                        onEnd = viewModel::endCall,
+                        onCallAgain = {
+                            val peer = liveCall.peer
+                            val name = liveCall.peerDisplayName
+                            val avatar = liveCall.peerAvatarUrl
+                            val budget = liveCall.budgetUsdc
+                            val isFree = liveCall.isFreeContact
+                            val rate = liveCall.ratePerSecond
+                            viewModel.dismissEndedCall()
+                            ensureMicPermission {
+                                viewModel.startCall(peer, name, avatar, budget, isFree, rate)
+                            }
+                        },
+                        onDismissEnded = viewModel::dismissEndedCall,
+                    )
+                }
                 }
             }
         }
@@ -309,12 +439,22 @@ class MainActivity : ComponentActivity() {
         return manager.canAuthenticate(authenticators) == BiometricManager.BIOMETRIC_SUCCESS
     }
 
+    private fun cancelActiveBiometricPrompt() {
+        runCatching { activeBiometricCancel?.cancel() }
+        activeBiometricCancel = null
+        biometricPromptInFlight = false
+    }
+
     private fun promptBiometricAuth(
         title: String,
         subtitle: String,
         onSuccess: () -> Unit,
+        onError: (String) -> Unit = {},
     ) {
-        if (!canUseBiometrics()) return
+        if (!canUseBiometrics() || biometricPromptInFlight || viewModel.state.value.activeCall != null) return
+        biometricPromptInFlight = true
+        val cancelSignal = CancellationSignal()
+        activeBiometricCancel = cancelSignal
         val authenticators =
             BiometricManager.Authenticators.BIOMETRIC_STRONG or
                 BiometricManager.Authenticators.BIOMETRIC_WEAK or
@@ -325,11 +465,28 @@ class MainActivity : ComponentActivity() {
             .setAllowedAuthenticators(authenticators)
             .build()
         prompt.authenticate(
-            CancellationSignal(),
+            cancelSignal,
             mainExecutor,
             object : BiometricPrompt.AuthenticationCallback() {
                 override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult?) {
+                    activeBiometricCancel = null
+                    biometricPromptInFlight = false
                     onSuccess()
+                }
+
+                override fun onAuthenticationError(errorCode: Int, errString: CharSequence?) {
+                    activeBiometricCancel = null
+                    biometricPromptInFlight = false
+                    val cancelled = errorCode == BiometricPrompt.BIOMETRIC_ERROR_USER_CANCELED ||
+                        errorCode == BiometricPrompt.BIOMETRIC_ERROR_CANCELED ||
+                        errorCode == 13
+                    if (!cancelled) {
+                        onError(errString?.toString()?.takeIf { it.isNotBlank() } ?: "Biometric check could not complete.")
+                    }
+                }
+
+                override fun onAuthenticationFailed() {
+                    onError("Not recognized. Try again or use device PIN.")
                 }
             },
         )
@@ -338,7 +495,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        handleDeepLink(intent)
+        handleIncomingIntent(intent)
     }
 
     private fun refreshSystemPermissions() {
@@ -363,8 +520,34 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun handleDeepLink(intent: Intent?) {
-        val uri = intent?.data ?: return
+    private fun handleIncomingIntent(intent: Intent?) {
+        if (intent == null) return
+
+        // 1. Handle synchronized Android CallStyle notification panel taps (Open / Answer / Decline / End)
+        val callAction = intent.getStringExtra(IncomingCallNotifier.EXTRA_CALL_ACTION) ?: intent.action
+        val callId = intent.getStringExtra(IncomingCallNotifier.EXTRA_CALL_ID).orEmpty()
+        when (callAction) {
+            IncomingCallNotifier.ACTION_ANSWER_CALL -> {
+                cancelActiveBiometricPrompt()
+                ensureMicPermission {
+                    viewModel.handleNotificationCallAction(IncomingCallNotifier.ACTION_ANSWER_CALL, callId)
+                }
+                return
+            }
+            IncomingCallNotifier.ACTION_DECLINE_CALL,
+            IncomingCallNotifier.ACTION_END_CALL,
+            -> {
+                viewModel.handleNotificationCallAction(callAction, callId)
+                return
+            }
+            IncomingCallNotifier.ACTION_OPEN_CALL -> {
+                cancelActiveBiometricPrompt()
+                return
+            }
+        }
+
+        // 2. Handle Chrome Custom Tabs OAuth callback deep link: io.nomino.app://auth?code=...
+        val uri = intent.data ?: return
         if (uri.scheme == "io.nomino.app" && uri.host == "auth") {
             val code = uri.getQueryParameter("code")
             if (!code.isNullOrBlank()) {
@@ -374,11 +557,35 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * Launches Chrome Custom Tabs directly into Google's native account chooser (direct=1 skips Nomino web login form).
+     * Opens Android's native OS Google Account Picker listing all logged-in Google accounts on the phone.
+     * Already-saved accounts unlock directly inside the app (no browser); new accounts launch clean OAuth
+     * with switch_account=1 so Chrome never silently reuses a stale browser session.
      */
     private fun launchDirectGoogleSignIn() {
         viewModel.markSigningIn()
-        openCustomTab("https://usenomino.vercel.app/mobile?native_auth=1&provider=google&direct=1&skip_wallet=1")
+        val pickerIntent = runCatching {
+            AccountManager.newChooseAccountIntent(
+                null,
+                null,
+                arrayOf("com.google"),
+                null,
+                null,
+                null,
+                null,
+            )
+        }.getOrNull()
+        if (pickerIntent != null) {
+            val launched = runCatching {
+                googleAccountPickerLauncher.launch(pickerIntent)
+            }.isSuccess
+            if (launched) return
+        }
+        openDirectGoogleCustomTab(loginHint = null)
+    }
+
+    private fun openDirectGoogleCustomTab(loginHint: String?) {
+        val hintParam = loginHint?.takeIf { it.isNotBlank() }?.let { "&login_hint=${Uri.encode(it)}" }.orEmpty()
+        openCustomTab("https://usenomino.vercel.app/mobile?native_auth=1&provider=google&direct=1&skip_wallet=1&switch_account=1$hintParam")
     }
 
     private fun launchPhotoPicker() {
