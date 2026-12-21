@@ -1,0 +1,105 @@
+plugins {
+    id 'com.android.application' version '9.4.1'
+    id 'org.jetbrains.kotlin.plugin.compose' version '2.2.10'
+}
+
+// Keep offline development builds usable without provisioning a Firebase project.
+def pushConfig = file('google-services.json')
+def pushEnabled = pushConfig.exists()
+android {
+    namespace = "io.nomino.app"
+    compileSdk = 35
+
+    defaultConfig {
+        applicationId = "io.nomino.app.lab"
+        minSdk = 34
+        targetSdk = 35
+        versionCode = 1
+        versionName = "0.1.0-dev"
+
+        ndk {
+            abiFilters 'arm64-v8a', 'armeabi-v7a'
+        }
+
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    if (pushEnabled) {
+        def firebase = new groovy.json.JsonSlurper().parse(pushConfig)
+        def client = firebase.client.find { it.client_info.android_client_info.package_name == 'io.nomino.app.lab' }
+        if (!client) throw new GradleException('Missing Nomino Firebase Android client')
+        defaultConfig {
+            resValue 'string', 'google_app_id', client.client_info.mobilesdk_app_id
+            resValue 'string', 'google_api_key', client.api_key[0].current_key
+            resValue 'string', 'gcm_defaultSenderId', firebase.project_info.project_number
+            resValue 'string', 'project_id', firebase.project_info.project_id
+        }
+        sourceSets {
+            main.java.srcDir '../app/src/firebase/java'
+            debug.manifest.srcFile '../app/src/firebase/AndroidManifest.xml'
+            release.manifest.srcFile '../app/src/firebase/AndroidManifest.xml'
+        }
+    } else {
+        sourceSets.main.java.srcDir '../app/src/noPush/java'
+    }
+
+    sourceSets {
+        main {
+            res.srcDir '../app/src/main/res'
+            java.srcDirs += ['../app/src/main/java/io/nomino/app/audio',
+                             '../app/src/main/java/io/nomino/app/data',
+                             '../app/src/main/java/io/nomino/app/ui/theme']
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_21
+        targetCompatibility = JavaVersion.VERSION_21
+    }
+
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
+
+    packaging {
+        jniLibs {
+            // Keep native .so libraries uncompressed & 16 KB page-aligned for Android 15/16+ devices
+            useLegacyPackaging = false
+        }
+        resources {
+            excludes += [
+                '/META-INF/{AL2.0,LGPL2.1}',
+                '/META-INF/versions/9/OSGI-INF/MANIFEST.MF',
+                'META-INF/*.kotlin_module',
+            ]
+        }
+    }
+}
+
+dependencies {
+    if (pushEnabled) implementation 'com.google.firebase:firebase-messaging:24.1.2'
+    def composeBom = platform('androidx.compose:compose-bom:2025.05.00')
+    implementation composeBom
+    androidTestImplementation composeBom
+
+    implementation 'androidx.core:core-ktx:1.15.0'
+    implementation 'androidx.core:core-splashscreen:1.2.0'
+    implementation 'androidx.activity:activity-compose:1.10.1'
+    implementation 'androidx.lifecycle:lifecycle-runtime-ktx:2.8.7'
+    implementation 'androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7'
+    implementation 'androidx.browser:browser:1.8.0'
+
+    implementation 'androidx.compose.ui:ui'
+    implementation 'androidx.compose.ui:ui-graphics'
+    implementation 'androidx.compose.ui:ui-tooling-preview'
+    implementation 'androidx.compose.material3:material3'
+    implementation 'androidx.compose.material:material-icons-extended'
+
+    implementation 'com.squareup.okhttp3:okhttp:4.12.0'
+    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.1'
+    implementation 'io.github.webrtc-sdk:android:125.6422.07'
+    implementation 'org.bouncycastle:bcprov-jdk18on:1.78.1'
+
+    debugImplementation 'androidx.compose.ui:ui-tooling'
+}

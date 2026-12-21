@@ -47,6 +47,10 @@ function MobileClient() {
     const params = new URLSearchParams(window.location.search)
     if (params.get('native_auth') === '1') {
       sessionStorage.setItem('nomino:native-auth', '1')
+      const lab = params.get('lab_state') ?? ''
+      if (/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(lab))
+        sessionStorage.setItem('nomino:lab-state', lab)
+      else if (!params.has('privy_oauth_code')) sessionStorage.removeItem('nomino:lab-state')
       const p = params.get('provider')
       if (p) sessionStorage.setItem('nomino:native-provider', p)
       if (params.get('direct') === '1') sessionStorage.setItem('nomino:native-direct', '1')
@@ -131,7 +135,11 @@ function MobileClient() {
         sessionStorage.removeItem('nomino:native-provider')
         sessionStorage.removeItem('nomino:native-direct')
         sessionStorage.removeItem('nomino:native-hint')
-        const deepLink = `io.nomino.app://auth?code=${encodeURIComponent(code)}`
+        const lab = sessionStorage.getItem('nomino:lab-state')
+        sessionStorage.removeItem('nomino:lab-state')
+        const deepLink = lab
+          ? `io.nomino.app.lab://auth?state=${encodeURIComponent(lab)}&code=${encodeURIComponent(code)}`
+          : `io.nomino.app://auth?code=${encodeURIComponent(code)}`
         setNativeHandoffUrl(deepLink)
         window.location.assign(deepLink)
       } catch {

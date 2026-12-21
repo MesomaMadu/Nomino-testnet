@@ -100,7 +100,7 @@ class NominoApi(context: Context) {
 
     fun hasStoredSession(): Boolean = cookieJar.hasSession()
 
-    private suspend fun requestJson(
+    internal suspend fun requestJson(
         path: String,
         method: String = "GET",
         body: JSONObject? = null,

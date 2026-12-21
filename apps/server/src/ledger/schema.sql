@@ -155,3 +155,13 @@ alter table web_calls add column if not exists temporary boolean not null defaul
 
 -- Prevent an offline retry from resurrecting a deleted or expired note.
 alter table web_calls add column if not exists voice_submitted boolean not null default false;
+
+-- Lab is a simulator. These are micro-USDC test limits, never ledger entries.
+create table if not exists web_lab_settings (
+  owner uuid primary key references users(id) on delete cascade,
+  device uuid not null,
+  receive boolean not null default false,
+  budget bigint check (budget between 100000 and 50000000)
+);
+alter table web_calls add column if not exists lab_budget bigint check (lab_budget between 100000 and 50000000);
+alter table web_calls add column if not exists lab_rate bigint check (lab_rate between 1 and 1000000);

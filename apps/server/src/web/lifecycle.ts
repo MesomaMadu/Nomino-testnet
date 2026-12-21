@@ -17,6 +17,7 @@ export type Event =
   | 'cancel'
   | 'timeout'
   | 'busy'
+  | 'lab_limit'
   | 'verified'
   | 'lock_timeout'
   | EndReason
@@ -38,6 +39,8 @@ export function transition(state: Phase, actor: Role, event: Event): Transition 
     ((event === 'lock_timeout' && actor === 'server') || (event === 'failed_lock' && actor !== 'caller'))
   )
     return { state: 'ended', reason: 'failed_lock' }
+  if (state === 'active' && actor === 'server' && event === 'lab_limit')
+    return { state: 'ended', reason: 'completed' }
   if (state === 'active' && event === 'completed' && actor !== 'server')
     return { state: 'ended', reason: 'completed' }
   if (state === 'active' && (event === 'network' || (event === 'missed_vouchers' && actor === 'callee')))

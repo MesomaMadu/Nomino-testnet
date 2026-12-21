@@ -8,6 +8,24 @@ import { signalMessage } from './messages.ts'
 
 export function registerHttpSignaling(app: FastifyInstance,
   signed: (req: FastifyRequest, reply: FastifyReply) => Promise<void>) {
+  // Per-account, device-bound consent to zero-charge test calls. No wallet access.
+  app.put('/web/lab',{preHandler:signed},async(req,reply)=>{
+    const parsed=z.object({device:z.uuid(),receive:z.boolean(),
+      budget:z.int().min(100000).max(50000000).nullable()}).strict().safeParse(req.body)
+    if(!parsed.success) return reply.code(400).send({error:'invalid-lab-settings'})
+    const {device,receive,budget}=parsed.data
+    await db().query(`insert into web_lab_settings(owner,device,receive,budget) values($1,$2,$3,$4)
+      on conflict(owner) do update set device=$2,receive=$3,budget=$4`,
+      [req.session!.userId,device,receive,budget])
+    return parsed.data
+  })
+  app.get('/web/lab',{preHandler:signed},async(req,reply)=>{
+    const q=z.object({device:z.uuid()}).safeParse(req.query)
+    if(!q.success) return reply.code(400).send({error:'invalid-device'})
+    const row=(await db().query('select receive,budget from web_lab_settings where owner=$1 and device=$2',
+      [req.session!.userId,q.data.device])).rows[0]
+    return {receive:row?.receive??false,budget:row?.budget?Number(row.budget):null}
+  })
   app.get('/web/signal/poll',{preHandler:signed},async(req,reply)=>{
     const q=z.object({device:z.uuid(),after:z.coerce.number().int().nonnegative().default(0)}).safeParse(req.query)
     if(!q.success) return reply.code(400).send({error:'invalid-device'})

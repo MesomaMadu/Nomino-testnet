@@ -16,6 +16,7 @@ type Message = z.infer<typeof signalMessage>
 type Health = Extract<Message, {t:'media:health'}>['status']
 type Flow = { sent: number, received: number, peerSent: number, stalls: number, at: number, muted: boolean }
 type Row = {
+  lab_budget:string|null, lab_rate:string|null,
   caller_flow: Flow | null, callee_flow: Flow | null,
   temporary:boolean, id: string, caller: string, callee: string | null, target: string, rate: string, state: Phase,
   reason: string | null, caller_device: string, answer_device: string | null, default_rate: boolean,
@@ -43,6 +44,7 @@ function state(c:Row, uid:string):Packet {
   const reveal = !out || !(c.state === 'calling' || c.reason === 'no_answer' || c.reason === 'cancelled')
   const now = Date.now()
   return { t:'call:state',callId:c.id,phase:c.state,revision:c.revision,media:health(c,now),
+    ...(c.lab_budget?{labBudget:Number(c.lab_budget),labRate:Number(c.lab_rate)}:{}),
     direction:out?'outgoing':'incoming',peer:out?c.target:c.from_label,
     peerDisplayName:reveal&&!(out&&c.temporary)?(out?c.callee_name:c.caller_name):undefined,
     peerAvatarUrl:reveal&&!(out&&c.temporary)?(out?c.callee_avatar:c.caller_avatar):undefined,
@@ -71,14 +73,15 @@ async function publish(tx:PoolClient,recipient:string,device:string|null,payload
 async function announce(tx:PoolClient,c:Row) {
   const pointer={t:'call:state',callId:c.id,revision:c.revision}
   await publish(tx,c.caller,c.caller_device,pointer)
-  if (c.callee && c.reason!=='busy') await publish(tx,c.callee,null,pointer)
+  if (c.callee && c.reason!=='busy') await publish(tx,c.callee,c.lab_budget?c.answer_device:null,pointer)
 }
 async function advance(tx:PoolClient,c:Row,role:Role,event:Event,answerDevice?:string) {
   const next=transition(c.state,role,event)
   if(!next) return false
   const now=Date.now()
   const deadline=next.state==='connecting'?now+config.connectTimeoutMs:
-    next.state==='active'?now+CALL.MAX_FREE_MS:Number(c.deadline_ms)
+    next.state==='active'?now+Math.min(CALL.MAX_FREE_MS,
+      c.lab_budget?Math.floor(Number(c.lab_budget)/Number(c.lab_rate))*1000:CALL.MAX_FREE_MS):Number(c.deadline_ms)
   const {rows}=await tx.query(`update web_calls set state=$2,reason=$3,deadline_ms=$4,
     answer_device=coalesce(answer_device,$5),revision=revision+1,
     caller_seen=case when $2='active' then $6 else caller_seen end,
@@ -96,6 +99,8 @@ function expired(c:Row,now:number) {
     (c.recovery_until!=null && now>=Number(c.recovery_until)))
 }
 async function expire(tx:PoolClient,c:Row) {
+  if(c.lab_budget && c.state==='active' && Date.now()>=Number(c.deadline_ms))
+    return advance(tx,c,'server','lab_limit')
   return advance(tx,c,'server',waiting(c)?'timeout':c.state==='active'?'network':'lock_timeout')
 }
 export async function sweepCalls(users?:string[]) {
@@ -163,18 +168,31 @@ async function invite(uid:string,device:string,m:Extract<Message,{t:'call:invite
     }
     const live=await tx.query("select caller,callee from web_calls where state<>'ended' and (caller=any($1::uuid[]) or callee=any($1::uuid[]))",[users])
     if(live.rows.some(r=>r.caller===uid||r.callee===uid)) return {packet:error(id,'already-in-call')}
+    // A simulation is explicitly free. Never turn a production paid invitation into a Lab call.
+    const simulation=!free && m.lab
+    let labDevice:string|null=null
+    if(simulation){
+      const settings=await tx.query('select * from web_lab_settings where owner=any($1::uuid[]) order by owner for update',[users])
+      const self=settings.rows.find(r=>r.owner===uid && r.device===device)
+      if(Number(self?.budget)!==simulation.budget || simulation.budget<simulation.rate)
+        return {packet:error(id,'check-lab-budget')}
+      const receiver=settings.rows.find(r=>r.owner===callee && r.receive)
+      if(!receiver || Number(publicRate(recipient))!==simulation.rate) return {packet:error(id,'lab-unavailable')}
+      labDevice=receiver.device
+    }
     const deadline=Date.now()+CALL.RING_TIMEOUT_MS
-    const inserted=await tx.query(`insert into web_calls(id,caller,callee,target,rate,state,caller_device,default_rate,deadline_ms,temporary)
-      values($1,$2,$3,$4,$5,'calling',$6,$7,$8,$9) on conflict do nothing returning *`,
-      [id,uid,callee,target,free?'0':publicRate(recipient??{rate_per_second:null}),device,!free&&recipient?.rate_per_second==null,deadline,!!pass])
+    const inserted=await tx.query(`insert into web_calls(id,caller,callee,target,rate,state,caller_device,default_rate,deadline_ms,temporary,lab_budget,lab_rate,answer_device)
+      values($1,$2,$3,$4,$5,'calling',$6,$7,$8,$9,$10,$11,$12) on conflict do nothing returning *`,
+      [id,uid,callee,target,free||simulation?'0':publicRate(recipient??{rate_per_second:null}),device,!free&&recipient?.rate_per_second==null,deadline,!!pass,
+        simulation?simulation.budget:null,simulation?simulation.rate:null,labDevice])
     if(!inserted.rowCount) return {packet:error(id,'invalid-call')}
     const c=inserted.rows[0] as Row
     if(callee && live.rows.length) {
       await advance(tx,c,'server','busy')
       return {packet:state(c,uid)}
     }
-    if(callee) await publish(tx,callee,null,{t:'call:state',callId:id,revision:0})
-    return {packet:state(c,uid),callee,deadline}
+    if(callee) await publish(tx,callee,labDevice,{t:'call:state',callId:id,revision:0})
+    return {packet:state(c,uid),callee:simulation?null:callee,deadline}
   })
   if(result.callee) await notify(result.callee,id,result.deadline,background)
   return [result.packet]
@@ -245,12 +263,17 @@ export async function dispatch(uid:string,device:string,m:Message,background=fal
         and not exists(select 1 from web_relations where owner=$1 and peer=$2 and kind='block')
         and (case when $3 then exists(select 1 from web_passes where alias=$4 and owner=$1
           and guest=$2 and expires_at>now() and not revoked for update)
-        else exists(select 1 from web_relations where owner=$1 and peer=$2 and kind='contact')
+        else (not $6 and exists(select 1 from web_relations where owner=$1 and peer=$2 and kind='contact'))
+          or ($6 and u.incoming_policy='everyone' and exists(select 1 from web_lab_settings
+            where owner=$1 and device=$7 and receive)
+            and coalesce(u.rate_per_second,$8::bigint)=$9::bigint
+            and exists(select 1 from web_lab_settings where owner=$2 and device=$10 and budget=$11))
           or ($5 and u.incoming_policy='everyone') end)`,
-        [uid,c.caller,c.temporary,c.target,String(c.rate)!=='0'])
+        [uid,c.caller,c.temporary,c.target,String(c.rate)!=='0',!!c.lab_budget,device,
+          String(CALL.DEFAULT_RATE_PER_SECOND),c.lab_rate,c.caller_device,c.lab_budget])
       if(!permitted.rowCount){
         await advance(tx,c,'server','timeout')
-        cancelRing=uid
+        if(!c.lab_budget) cancelRing=uid
         return [state(c,uid)]
       }
     }
@@ -259,7 +282,7 @@ export async function dispatch(uid:string,device:string,m:Message,background=fal
     if(m.t==='call:answer'&&!caller&&c.state==='connecting') return [state(c,uid)]
     if(c.state==='connecting' && event==='network') await advance(tx,c,'server','lock_timeout')
     else if(!await advance(tx,c,role,event,event==='answer'?device:undefined)) return [error(id,'invalid-state')]
-    if(wasWaiting && !waiting(c)) cancelRing=c.callee
+    if(wasWaiting && !waiting(c) && !c.lab_budget) cancelRing=c.callee
     // Neither rail has passed a funded two-device validation. Never release paid media.
     if(c.state==='connecting' && String(c.rate)!=='0') await advance(tx,c,'server','lock_timeout')
     return [state(c,uid)]

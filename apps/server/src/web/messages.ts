@@ -30,7 +30,8 @@ export const signalMessage = z.union([
       totalSamplesReceived: z.int().nonnegative().optional(),
     })
     .strict(),
-  z.object({ t: z.literal('call:invite'), callId: z.uuid(), to: z.string().max(40) }).strict(),
+  z.object({ t: z.literal('call:invite'), callId: z.uuid(), to: z.string().max(40),
+    lab: z.object({budget:z.int().min(100000).max(50000000), rate:z.int().min(1).max(1000000)}).strict().optional() }).strict(),
   z
     .object({
       t: z.literal('call:end'),
