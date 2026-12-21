@@ -50,6 +50,20 @@ class CallNotificationActionReceiver : BroadcastReceiver() {
             IncomingCallNotifier.ACTION_ANSWER_CALL,
             -> {
                 CallNotificationBridge.dispatch(action, callId)
+                if (action == IncomingCallNotifier.ACTION_DECLINE_CALL) {
+                    IncomingCallNotifier.shared(context).cancelInvitation(callId)
+                    val device = context.getSharedPreferences("nomino_app_state", Context.MODE_PRIVATE)
+                        .getString("device_id", null) ?: return
+                    val pending = goAsync()
+                    val api = io.nomino.app.data.NominoApi(context.applicationContext)
+                    Thread {
+                        try {
+                            runCatching { kotlinx.coroutines.runBlocking {
+                                api.signalSend(device, org.json.JSONObject().put("t", "call:decline").put("callId", callId))
+                            } }
+                        } finally { pending.finish() }
+                    }.start()
+                }
             }
         }
     }

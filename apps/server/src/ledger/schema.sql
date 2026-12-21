@@ -91,3 +91,67 @@ create table if not exists web_push (
 );
 alter table web_push add column if not exists last_used_at timestamptz not null default now();
 create index if not exists web_push_owner_recent on web_push(owner,last_used_at desc);
+
+alter table users add column if not exists avatar_url text;
+alter table users add column if not exists email text;
+create table if not exists app_kv (
+  k text primary key,
+  v text not null,
+  expires_at timestamptz
+);
+create index if not exists app_kv_exp on app_kv (expires_at) where expires_at is not null;
+create table if not exists web_signals (
+  id bigserial primary key,
+  recipient uuid not null,
+  device text,
+  payload jsonb not null,
+  created_at timestamptz not null default now()
+);
+create index if not exists web_signals_rcpt on web_signals (recipient, id);
+
+-- Ownership, deadlines and readiness survive serverless invocations and worker restarts.
+alter table web_calls add column if not exists answer_device uuid;
+alter table web_calls add column if not exists deadline_ms bigint;
+alter table web_calls add column if not exists caller_ready boolean not null default false;
+alter table web_calls add column if not exists callee_ready boolean not null default false;
+alter table web_calls add column if not exists caller_seen bigint;
+alter table web_calls add column if not exists callee_seen bigint;
+alter table web_calls add column if not exists caller_health text;
+alter table web_calls add column if not exists callee_health text;
+alter table web_calls add column if not exists recovery_until bigint;
+alter table web_calls add column if not exists revision int not null default 0;
+create index if not exists web_open_calls on web_calls(deadline_ms) where state <> 'ended';
+create index if not exists web_signal_age on web_signals(created_at);
+alter table users add column if not exists incoming_policy text not null default 'everyone'
+  check (incoming_policy in ('everyone','contacts','nobody'));
+
+create table if not exists android_push (
+  token text primary key, owner uuid not null references users(id),
+  device uuid not null, updated_at timestamptz not null default now(),
+  unique(owner,device)
+);
+create index if not exists android_push_age on android_push(updated_at);
+
+create table if not exists voice_keys (
+  owner uuid primary key references users(id), kid text not null, public_key jsonb not null
+);
+create table if not exists voice_notes (
+  call_id uuid primary key references web_calls(id), recipient uuid not null references voice_keys(owner) on delete cascade,
+  kid text not null, envelope text not null, expires_at timestamptz not null, delivered_at timestamptz
+);
+create index if not exists voice_note_expiry on voice_notes(expires_at);
+
+alter table web_calls add column if not exists caller_flow jsonb;
+alter table web_calls add column if not exists callee_flow jsonb;
+
+-- Temporary numbers are reserved permanently and only resolvable by their named caller.
+create table if not exists web_passes (
+  alias text primary key references nomino_ids(id), owner uuid not null references users(id),
+  guest uuid not null references users(id), expires_at timestamptz not null,
+  revoked boolean not null default false, check(owner<>guest)
+);
+create index if not exists web_passes_owner on web_passes(owner,expires_at);
+alter table web_calls add column if not exists temporary boolean not null default false;
+
+-- Prevent an offline retry from resurrecting a deleted or expired note.
+alter table web_calls add column if not exists voice_submitted boolean not null default false;

@@ -193,25 +193,6 @@ export function queueConnection(): Redis {
   return new Redis(config.redisUrl(), { maxRetriesPerRequest: null })
 }
 
-const APP_KV_DDL = `
-alter table users add column if not exists avatar_url text;
-alter table users add column if not exists email text;
-create table if not exists app_kv (
-  k text primary key,
-  v text not null,
-  expires_at timestamptz
-);
-create index if not exists app_kv_exp on app_kv (expires_at) where expires_at is not null;
-create table if not exists web_signals (
-  id bigserial primary key,
-  recipient uuid not null,
-  device text,
-  payload jsonb not null,
-  created_at timestamptz not null default now()
-);
-create index if not exists web_signals_rcpt on web_signals (recipient, id);
-`
-
 /** Server and worker both migrate on boot; an advisory lock makes concurrent starts safe. */
 export async function migrate(): Promise<void> {
   const localSchema = fileURLToPath(new URL('../ledger/schema.sql', import.meta.url))
@@ -222,7 +203,6 @@ export async function migrate(): Promise<void> {
   try {
     await client.query('select pg_advisory_lock(727001)')
     await client.query(sql)
-    await client.query(APP_KV_DDL)
   } finally {
     await client.query('select pg_advisory_unlock(727001)').catch(() => undefined)
     client.release()

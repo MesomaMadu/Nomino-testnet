@@ -40,6 +40,7 @@ class PersistentSessionCookieJar(context: Context) : CookieJar {
     private val lock = Any()
 
     override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
+        if (!url.isHttps || url.host != "usenomino.vercel.app") return
         synchronized(lock) {
             val editor = prefs.edit()
             for (cookie in cookies) {
@@ -56,7 +57,7 @@ class PersistentSessionCookieJar(context: Context) : CookieJar {
     }
 
     override fun loadForRequest(url: HttpUrl): List<Cookie> {
-        if (!url.host.endsWith("vercel.app")) return emptyList()
+        if (!url.isHttps || url.host != "usenomino.vercel.app") return emptyList()
         val value = synchronized(lock) { prefs.getString("__Host-sid", null) } ?: return emptyList()
         if (value.isBlank()) return emptyList()
         return listOf(
@@ -115,7 +116,9 @@ class NominoApi(context: Context) {
             builder.get()
         }
 
-        client.newCall(builder.build()).execute().use { res ->
+        val call = client.newCall(builder.build())
+        if (path.startsWith("/web/signal/") || path == "/web/android-push") call.timeout().timeout(6, TimeUnit.SECONDS)
+        call.execute().use { res ->
             val text = res.body?.string().orEmpty()
             if (!res.isSuccessful) {
                 val errCode = runCatching { JSONObject(text).optString("error", "request-failed") }
@@ -257,6 +260,15 @@ class NominoApi(context: Context) {
             isContact = obj.optBoolean("isContact", false),
             online = obj.optBoolean("online", false),
         )
+    }
+
+    suspend fun registerPush(device: String, token: String?) {
+        requestJson("/web/android-push", "PUT", JSONObject().put("device", device).put("token", token ?: JSONObject.NULL))
+    }
+
+    suspend fun inviteDeadline(id: String): Long {
+        val response = JSONObject(requestJson("/web/signal/invite/$id"))
+        return if (response.optBoolean("ringing")) response.optLong("expiresAt") else 0L
     }
 
     suspend fun signalPoll(device: String, after: Long): SignalPollResponse {

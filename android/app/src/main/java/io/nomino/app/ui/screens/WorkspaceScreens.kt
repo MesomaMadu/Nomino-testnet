@@ -2244,7 +2244,7 @@ private fun DialSheetContent(
     val isSelf = !state.lookupLoading && lookup?.isSelf == true
     val foundValid = !state.lookupLoading && lookup != null && lookup.exists && !lookup.isSelf
     val hasPreLockedEscrow = state.lockedEscrowUsdc > 0.0
-    val needsUsdcFunding = foundValid && lookup != null && !lookup.isContact && state.balanceUsdc != null && state.balanceUsdc <= 0.0
+    val paidUnavailable = foundValid && lookup != null && !lookup.isContact
 
     Column(
         modifier = Modifier
@@ -2457,8 +2457,8 @@ private fun DialSheetContent(
             }
         }
 
-        // USDC Funding Rule Notice for unsaved users when wallet balance is 0
-        if (needsUsdcFunding) {
+        // The settlement rail is gated even when the wallet is funded.
+        if (paidUnavailable) {
             Surface(
                 shape = RoundedCornerShape(16.dp),
                 color = Color(0xFFFFF7ED),
@@ -2467,14 +2467,14 @@ private fun DialSheetContent(
             ) {
                 Column(modifier = Modifier.padding(14.dp)) {
                     Text(
-                        text = "Fund USDC to call unsaved users",
+                        text = "Paid calling is unavailable",
                         color = Color(0xFF9A3412),
                         fontSize = 13.5.sp,
                         fontWeight = FontWeight.Bold,
                     )
                     Spacer(Modifier.height(3.dp))
                     Text(
-                        text = "Unsaved peer-to-peer calls settle per second in Arc Testnet USDC. Tap below to copy your wallet address and fund at faucet.circle.com.",
+                        text = "Ask the recipient to save you as a contact or issue a free pass.",
                         color = Color(0xFF9A3412).copy(alpha = 0.85f),
                         fontSize = 12.sp,
                         lineHeight = 16.5.sp,
@@ -2483,15 +2483,10 @@ private fun DialSheetContent(
             }
         }
 
-        // Start Call CTA (or Fund USDC redirect when unfunded for unsaved peer)
+        // Start a free call.
         val effectiveBudget = if (hasPreLockedEscrow) state.lockedEscrowUsdc else budgetUsdc
         Button(
             onClick = {
-                if (needsUsdcFunding) {
-                    account.address?.let { clipboard.setText(AnnotatedString(it)) }
-                    onOpenFaucet()
-                    return@Button
-                }
                 val valid = lookup ?: return@Button
                 val dest = valid.nominoId ?: return@Button
                 onStartCall(
@@ -2503,20 +2498,20 @@ private fun DialSheetContent(
                     valid.ratePerSecond.toLongOrNull() ?: 1L,
                 )
             },
-            enabled = foundValid,
+            enabled = foundValid && !paidUnavailable,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(54.dp),
             shape = CircleShape,
             colors = ButtonDefaults.buttonColors(
-                containerColor = if (needsUsdcFunding) NominoBrand else NominoInk,
+                containerColor = if (paidUnavailable) NominoBrand else NominoInk,
                 contentColor = Color.White,
                 disabledContainerColor = NominoChip,
                 disabledContentColor = NominoMute,
             ),
         ) {
             Icon(
-                imageVector = if (needsUsdcFunding) Icons.Rounded.AccountBalanceWallet else Icons.Rounded.Call,
+                imageVector = if (paidUnavailable) Icons.Rounded.AccountBalanceWallet else Icons.Rounded.Call,
                 contentDescription = null,
                 modifier = Modifier.size(19.dp),
             )
@@ -2524,7 +2519,7 @@ private fun DialSheetContent(
             Text(
                 text = when {
                     notAvailable -> "User not available"
-                    needsUsdcFunding -> "Fund USDC (Circle Faucet)"
+                    paidUnavailable -> "Paid calls unavailable"
                     foundValid && lookup != null -> {
                         when {
                             lookup.isContact -> "Call ${lookup.title} (Free)"

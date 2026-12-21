@@ -50,7 +50,6 @@ import androidx.core.content.ContextCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.lifecycleScope
 import io.nomino.app.audio.IncomingCallNotifier
-import io.nomino.app.audio.NominoCallPresenceService
 import io.nomino.app.data.OnboardingStep
 import io.nomino.app.ui.NominoViewModel
 import io.nomino.app.ui.screens.AccountReadyScreen
@@ -149,17 +148,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                // Keep lightweight background call-presence service active while user has a signed-in account
-                // so incoming calls ring & show heads-up notifications while user is in another app or locked.
-                val hasRegisteredAccount = state.account != null ||
-                    state.savedAccounts.any { !it.handle.isNullOrBlank() && !it.address.isNullOrBlank() }
-                LaunchedEffect(hasRegisteredAccount, notificationsAllowed) {
-                    if (hasRegisteredAccount && notificationsAllowed) {
-                        NominoCallPresenceService.start(this@MainActivity)
-                    } else if (!hasRegisteredAccount) {
-                        NominoCallPresenceService.stop(this@MainActivity)
-                    }
-                }
+
 
                 if (state.booting && !hasActiveCall) {
                     Box(
@@ -209,7 +198,7 @@ class MainActivity : ComponentActivity() {
                             onGoogleSignIn = { launchDirectGoogleSignIn() },
                             onEmailSignIn = {
                                 viewModel.markSigningIn()
-                                openCustomTab("https://usenomino.vercel.app/mobile?native_auth=1&provider=email&skip_wallet=1&switch_account=1")
+                                openCustomTab("https://usenomino.vercel.app/mobile?native_auth=1&provider=email&switch_account=1")
                             },
                         )
 
@@ -528,22 +517,17 @@ class MainActivity : ComponentActivity() {
         val callId = intent.getStringExtra(IncomingCallNotifier.EXTRA_CALL_ID).orEmpty()
         when (callAction) {
             IncomingCallNotifier.ACTION_ANSWER_CALL -> {
+                if (!IncomingCallNotifier.consumeAnswer(this, intent, callId)) return
                 cancelActiveBiometricPrompt()
                 ensureMicPermission {
                     viewModel.handleNotificationCallAction(IncomingCallNotifier.ACTION_ANSWER_CALL, callId)
                 }
                 return
             }
+            // Decline and hang-up are handled only by the non-exported receiver.
             IncomingCallNotifier.ACTION_DECLINE_CALL,
             IncomingCallNotifier.ACTION_END_CALL,
-            -> {
-                viewModel.handleNotificationCallAction(callAction, callId)
-                return
-            }
-            IncomingCallNotifier.ACTION_OPEN_CALL -> {
-                cancelActiveBiometricPrompt()
-                return
-            }
+            IncomingCallNotifier.ACTION_OPEN_CALL -> return
         }
 
         // 2. Handle Chrome Custom Tabs OAuth callback deep link: io.nomino.app://auth?code=...
@@ -585,7 +569,7 @@ class MainActivity : ComponentActivity() {
 
     private fun openDirectGoogleCustomTab(loginHint: String?) {
         val hintParam = loginHint?.takeIf { it.isNotBlank() }?.let { "&login_hint=${Uri.encode(it)}" }.orEmpty()
-        openCustomTab("https://usenomino.vercel.app/mobile?native_auth=1&provider=google&direct=1&skip_wallet=1&switch_account=1$hintParam")
+        openCustomTab("https://usenomino.vercel.app/mobile?native_auth=1&provider=google&direct=1&switch_account=1$hintParam")
     }
 
     private fun launchPhotoPicker() {

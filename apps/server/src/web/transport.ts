@@ -1,4 +1,7 @@
+import { allowedPath } from './allowed.ts'
 import type { FastifyInstance } from 'fastify'
+import { kv } from '../db/index.ts'
+import { CALL } from '../../../../packages/shared/src/config/call.ts'
 import { config } from '../config.ts'
 import { originOk, parseCookies, requestOrigin } from '../http/routes.ts'
 import { consumeWsTicket, getSession } from '../auth/index.ts'
@@ -8,7 +11,7 @@ export function serveWeb(http: FastifyInstance, port = config.port, apiPrefix = 
   return Bun.serve({
     hostname: '127.0.0.1',
     port,
-    maxRequestBodySize: 8192,
+    maxRequestBodySize: 512 * 1024,
     async fetch(req, server) {
       const url = new URL(req.url)
       const path =
@@ -35,16 +38,12 @@ export function serveWeb(http: FastifyInstance, port = config.port, apiPrefix = 
         return
       }
       // The pre-v4 pre-ring-lock and plaintext-voucher APIs are deliberately unreachable.
-      if (
-        !path.startsWith('/web/') &&
-        !/^\/usernames\/[a-z0-9_]{1,40}$/i.test(path) &&
-        !['/auth/privy', '/auth/logout', '/me/wallet', '/me/username', '/turn-credentials', '/healthz'].includes(path)
-      )
+      if (!allowedPath(path))
         return new Response(null, { status: 404 })
       const signingOut = path === '/auth/logout' ? await getSession(cookie) : null
       const result = await http.inject({
-        method: req.method as 'GET' | 'POST' | 'PUT',
-        url: path,
+        method: req.method as 'GET' | 'POST' | 'PUT' | 'DELETE',
+        url: path + url.search,
         headers,
         payload: ['POST', 'PUT'].includes(req.method) ? (await req.text()) || undefined : undefined,
         remoteAddress: server.requestIP(req)?.address ?? '127.0.0.1',
@@ -65,6 +64,7 @@ export function serveWeb(http: FastifyInstance, port = config.port, apiPrefix = 
       maxPayloadLength: 16384,
       open(ws) {
         connected(ws)
+        void kv().set('presence:'+ws.data.uid,'1','EX',CALL.PRESENCE_TTL_MS/1000).catch(()=>{})
       },
       close(ws) {
         disconnected(ws)
@@ -72,7 +72,10 @@ export function serveWeb(http: FastifyInstance, port = config.port, apiPrefix = 
       pong(ws) {
         void getSession(ws.data.sid)
           .then((s) => {
-            if (s?.userId === ws.data.uid) ws.data.lastSeen = Date.now()
+            if (s?.userId === ws.data.uid) {
+              ws.data.lastSeen = Date.now()
+              return kv().set('presence:'+ws.data.uid,'1','EX',CALL.PRESENCE_TTL_MS/1000)
+            }
             else ws.close(4401)
           })
           .catch(() => ws.close(1011))

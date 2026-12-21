@@ -102,3 +102,39 @@ test('audio activation belongs to the server and liveness reports are state and 
     reason: 'missed_vouchers',
   })
 })
+
+test('media tolerates mute, adapts to loss and backs off ICE restart', async () => {
+  const { assess, Recovery } = await import('../packages/shared/src/media-health.ts')
+  const normal = { at: 0, connected: true, interrupted: false, received: 40, sent: 30, playback: 1, lost: 0 }
+  assert.equal(assess(normal, { ...normal, at: 4000 }).status, 'healthy')
+  assert.equal(assess(normal, { ...normal, received: 50, playback: 2, lost: 2 }).bitrate, 12000)
+  assert.equal(assess(normal, { ...normal, received: 41 }).status, 'interrupted')
+  assert.equal(assess(normal, { ...normal, sent: 55, rttMs: 900 }).status, 'reconnecting')
+  const r = new Recovery()
+  assert.equal(r.update('reconnecting', 0), 'wait')
+  assert.equal(r.update('reconnecting', 2000), 'wait')
+  assert.equal(r.update('reconnecting', 6000), 'restart')
+  assert.equal(r.update('reconnecting', 7000), 'wait')
+  assert.equal(r.update('healthy', 15000), 'continue')
+  assert.equal(r.update('interrupted', 16000), 'wait')
+  assert.equal(r.update('interrupted', 16000 + CALL.RECOVERY_MS), 'end')
+})
+
+test('both public transports exclude legacy payment and call routes', async () => {
+  const { allowedPath } = await import('../apps/server/src/web/allowed.ts')
+  for (const path of ['/calls', '/calls/id/voucher','/settle','/me']) assert.equal(allowedPath(path), false)
+  for (const path of ['/web/signal/poll','/auth/native-refresh','/me/wallet']) assert.equal(allowedPath(path), true)
+})
+
+test('offline payment model counts each funded healthy interval once and never exceeds budget', async () => {
+  const {project,simulate} = await import(pathToFileURL(resolve('scripts/payment-load.mjs')).href)
+  assert.equal(project(1800,1000).gatewaySettles, 600000)
+  assert.equal(project(1800,1000).escrowFinalSettles, 1000)
+  const first={id:1,durationMs:3000,healthy:true,acknowledged:true,funded:true}
+  const ticks=[first,first,{...first,id:2,healthy:false},{...first,id:3,acknowledged:false},
+    {...first,id:4,funded:false},{...first,id:5},{...first,id:6}]
+  for(const rail of ['escrow','gateway']) {
+    assert.deepEqual(simulate(rail,7n,1n,ticks), {paid:6n,unused:1n})
+    assert.deepEqual(simulate(rail,100n,2n,ticks), {paid:18n,unused:82n})
+  }
+})

@@ -76,7 +76,6 @@ class WebRtcCallEngine(
         callId: String,
         isOutgoing: Boolean,
         iceServersJson: JSONArray?,
-        muted: Boolean,
     ) {
         val gen = generation.incrementAndGet()
         executor.execute {
@@ -149,7 +148,7 @@ class WebRtcCallEngine(
             }
             if (localAudioTrack == null) {
                 localAudioTrack = pcf.createAudioTrack("nomino-audio-0", audioSource).apply {
-                    setEnabled(!muted)
+                    setEnabled(false)
                 }
             }
 
@@ -171,7 +170,7 @@ class WebRtcCallEngine(
                             if (generation.get() != gen) return
                             when (newState) {
                                 PeerConnection.PeerConnectionState.CONNECTED -> notifyConnectedOnce(callId, gen)
-                                PeerConnection.PeerConnectionState.FAILED -> notifyFailedOnce(callId, gen)
+                                PeerConnection.PeerConnectionState.DISCONNECTED, PeerConnection.PeerConnectionState.FAILED -> notifyFailedOnce(callId, gen)
                                 else -> Unit
                             }
                         }
@@ -182,7 +181,7 @@ class WebRtcCallEngine(
                                 PeerConnection.IceConnectionState.CONNECTED,
                                 PeerConnection.IceConnectionState.COMPLETED,
                                 -> notifyConnectedOnce(callId, gen)
-                                PeerConnection.IceConnectionState.FAILED -> notifyFailedOnce(callId, gen)
+                                PeerConnection.IceConnectionState.DISCONNECTED, PeerConnection.IceConnectionState.FAILED -> notifyFailedOnce(callId, gen)
                                 else -> Unit
                             }
                         }
@@ -222,6 +221,7 @@ class WebRtcCallEngine(
             if (generation.get() != gen || activeCallId != callId) return@execute
             if (connectedReportedForCall == callId) return@execute
             connectedReportedForCall = callId
+            failedReportedForCall = null
             onConnected(callId)
         }
     }
@@ -231,6 +231,7 @@ class WebRtcCallEngine(
             if (generation.get() != gen || activeCallId != callId) return@execute
             if (failedReportedForCall == callId) return@execute
             failedReportedForCall = callId
+            connectedReportedForCall = null
             onFailed(callId)
         }
     }
@@ -362,6 +363,71 @@ class WebRtcCallEngine(
         }
     }
 
+    fun restartIce(callId: String) {
+        executor.execute {
+            val pc = peerConnection ?: return@execute
+            if (callId != activeCallId || pc.signalingState() != PeerConnection.SignalingState.STABLE) return@execute
+            pc.restartIce()
+            createAndSendOfferOnExecutor(callId, activeGeneration)
+        }
+    }
+
+    private var lastReceived = 0L
+    private var lastLost = 0L
+
+    fun sample(callId: String, report: (JSONObject, Boolean, Boolean) -> Unit) {
+        executor.execute {
+            val pc = peerConnection ?: return@execute
+            if (activeCallId != callId) return@execute
+            pc.getStats { stats ->
+                executor.execute sample@{
+                    if (pc !== peerConnection || activeCallId != callId) return@sample
+                    val values = stats.statsMap.values
+                    val pair = values.firstOrNull { it.type == "candidate-pair" && it.members["nominated"] == true && it.members["state"] == "succeeded" }
+                    val input = values.firstOrNull { it.type == "inbound-rtp" }
+                    fun count(key: String) = (input?.members?.get(key) as? Number)?.toLong() ?: 0L
+                    val sent = (values.firstOrNull { it.type == "outbound-rtp" }
+                        ?.members?.get("packetsSent") as? Number)?.toLong() ?: 0L
+                    val received = count("packetsReceived")
+                    val lost = count("packetsLost")
+                    val jitter = ((input?.members?.get("jitter") as? Number)?.toDouble() ?: 0.0) * 1000
+                    val rtt = ((pair?.members?.get("currentRoundTripTime") as? Number)?.toDouble() ?: 0.0) * 1000
+                    val delta = (lost - lastLost).coerceAtLeast(0)
+                    val loss = delta.toDouble() / (received - lastReceived + delta).coerceAtLeast(1)
+                    val degraded = loss > .03 || jitter > 30 || rtt > 300
+                    val poor = loss > .08 || jitter > 65 || rtt > 650
+                    val stale = received == lastReceived && rtt > 800
+                    lastReceived = received
+                    lastLost = lost
+                    val cap = if (poor) 12000 else if (degraded) 20000 else 36000
+                    pc.senders.forEach { sender ->
+                        val params = sender.parameters
+                        if (params.encodings.firstOrNull()?.maxBitrateBps != cap && params.encodings.isNotEmpty()) {
+                            params.encodings.first().maxBitrateBps = cap
+                            sender.setParameters(params)
+                        }
+                    }
+                    val relay = listOf("localCandidateId", "remoteCandidateId").any { key ->
+                        val id = pair?.members?.get(key) as? String
+                        id != null && stats.statsMap[id]?.members?.get("candidateType") == "relay"
+                    }
+                    val packet = JSONObject().put("relay", relay).put("sentPackets", sent)
+                        .put("sent", pair?.members?.get("bytesSent") ?: 0L)
+                        .put("received", pair?.members?.get("bytesReceived") ?: 0L)
+                        .put("rttMs", rtt).put("jitterMs", jitter)
+                        .put("packetsReceived", received).put("packetsLost", lost)
+                    report(packet, degraded, stale || pc.connectionState() != PeerConnection.PeerConnectionState.CONNECTED)
+                }
+            }
+        }
+    }
+
+    fun setPlayback(enabled: Boolean) {
+        executor.execute {
+            peerConnection?.receivers?.forEach { (it.track() as? AudioTrack)?.setEnabled(enabled) }
+        }
+    }
+
     fun setMuted(muted: Boolean) {
         executor.execute {
             runCatching { localAudioTrack?.setEnabled(!muted) }
@@ -381,6 +447,8 @@ class WebRtcCallEngine(
     }
 
     private fun teardownPeerOnly() {
+        lastReceived = 0L
+        lastLost = 0L
         val oldCall = activeCallId
         activeCallId = null
         remoteDescriptionSet = false

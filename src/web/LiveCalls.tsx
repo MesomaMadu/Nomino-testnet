@@ -87,9 +87,8 @@ export function LiveCallDialog({ initial, onClose, actions }: { initial: string;
         ? labelTarget(target)
         : ''
 
-  const isFreeContact = Boolean(lookup?.isContact || matchedContact)
-  const balanceUsdc = actions.balance != null ? Number(actions.balance) / 1e6 : null
-  const needsUsdcFunding = Boolean(target && !notAvailable && !isSelf && !isFreeContact && balanceUsdc !== null && balanceUsdc <= 0)
+  const isFreeContact = Boolean(lookup?.isContact)
+  const paidUnavailable = Boolean(lookup && !isFreeContact && !isSelf && !notAvailable)
   const ratePerSec = isFreeContact
     ? '0.0000'
     : lookup?.ratePerSecond
@@ -100,22 +99,10 @@ export function LiveCallDialog({ initial, onClose, actions }: { initial: string;
     : lookup?.ratePerSecond
       ? ((Number(lookup.ratePerSecond) * 60) / 1e6).toFixed(5)
       : '0.00006'
-  const canDial = Boolean(target && !busy && !notAvailable && !isSelf && lookupState !== 'loading')
-
-  function openFaucetToFund() {
-    if (actions.account?.address && navigator.clipboard) {
-      void navigator.clipboard.writeText(actions.account.address).catch(() => {})
-      toast.success('Wallet address copied — paste it at Circle Faucet (Arc Testnet).')
-    }
-    window.open('https://faucet.circle.com', '_blank', 'noopener,noreferrer')
-  }
+  const canDial = Boolean(target && !busy && !notAvailable && !isSelf && isFreeContact && lookupState !== 'loading')
 
   async function submit() {
     if (!target || !canDial) return
-    if (needsUsdcFunding) {
-      openFaucetToFund()
-      return
-    }
     setBusy(true)
     try {
       await actions.onCall?.(lookup?.nominoId ?? target)
@@ -136,10 +123,10 @@ export function LiveCallDialog({ initial, onClose, actions }: { initial: string;
   }, [onClose])
 
   const steps: [string, string][] = [
-    ['Lock your budget in escrow', isFreeContact ? 'Free contact' : budget ? `${budget} USDC` : 'your budget'],
+    ['Estimated budget', isFreeContact ? 'Free contact' : budget ? `${budget} USDC` : 'your budget'],
     [`${displayPeer ? `${displayPeer}’s` : 'Their'} phone rings`, '30 s max'],
-    ['You talk, signed every 3 s', isFreeContact ? 'free' : 'billed live'],
-    [`${displayPeer || 'They'} ${displayPeer ? 'is' : 'are'} paid, the rest comes back`, 'automatic'],
+    ['Current billing', isFreeContact ? 'free' : 'unavailable'],
+    ['Funds locked', 'None'],
   ]
 
   const input =
@@ -319,12 +306,12 @@ export function LiveCallDialog({ initial, onClose, actions }: { initial: string;
           <div className="mt-4 rounded-2xl bg-canvas px-4 py-3 text-[12px] leading-relaxed text-mute">
             {isFreeContact ? (
               'Saved contacts connect free with no wallet approval needed.'
-            ) : needsUsdcFunding ? (
+            ) : paidUnavailable ? (
               <span className="font-medium text-[#b45309]">
-                Fund Arc Testnet USDC in your wallet to call users outside your saved contacts. Tap below to copy your address and open Circle Faucet.
+                Paid calls are unavailable. Ask the recipient to save you as a contact or issue a free pass.
               </span>
             ) : (
-              'Calling unsaved users uses direct peer-to-peer audio settled in Arc Testnet USDC per second. Any unused budget returns automatically.'
+              'Enter a handle or Nomino ID to check call availability.'
             )}
             <div className="mt-1 text-[11px] font-medium text-body">
               {escrowConfigured
@@ -345,7 +332,7 @@ export function LiveCallDialog({ initial, onClose, actions }: { initial: string;
             whileHover={canDial ? { scale: 1.01 } : undefined}
             whileTap={canDial ? { scale: 0.98 } : undefined}
             className={`mt-5 flex h-14 w-full items-center justify-center gap-2.5 rounded-full text-[15px] font-semibold text-white transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${
-              needsUsdcFunding ? 'bg-brand hover:bg-[#1d4ed8]' : 'bg-ink hover:bg-inkHover'
+              paidUnavailable ? 'bg-brand hover:bg-[#1d4ed8]' : 'bg-ink hover:bg-inkHover'
             }`}
           >
             <Phone size={18} />
@@ -353,8 +340,8 @@ export function LiveCallDialog({ initial, onClose, actions }: { initial: string;
               ? 'Calling…'
               : notAvailable
                 ? 'User not available'
-                : needsUsdcFunding
-                  ? 'Fund USDC to call (Circle Faucet)'
+                : paidUnavailable
+                  ? 'Paid calls unavailable'
                   : isFreeContact
                     ? displayPeer
                       ? `Call ${displayPeer}`
@@ -419,7 +406,7 @@ export function LiveCallDialog({ initial, onClose, actions }: { initial: string;
           </motion.div>
 
           <p className="relative mt-5 text-[12px] leading-relaxed text-body">
-            Billed in blocks of 3 seconds, paid in advance. Saved contacts connect free with zero lockup, and any unused budget returns automatically when the call ends.
+            Rates are estimates. Only free calls are available during payment testing.
           </p>
         </div>
       </motion.section>

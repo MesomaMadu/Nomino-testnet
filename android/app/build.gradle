@@ -3,6 +3,9 @@ plugins {
     id 'org.jetbrains.kotlin.plugin.compose'
 }
 
+// Keep offline development builds usable without provisioning a Firebase project.
+def pushConfig = file('google-services.json')
+def pushEnabled = pushConfig.exists()
 def keystorePropertiesFile = rootProject.file("keystore.properties")
 def keystoreProperties = new Properties()
 if (keystorePropertiesFile.exists()) {
@@ -25,6 +28,25 @@ android {
         }
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    if (pushEnabled) {
+        def firebase = new groovy.json.JsonSlurper().parse(pushConfig)
+        def client = firebase.client.find { it.client_info.android_client_info.package_name == 'io.nomino.app' }
+        if (!client) throw new GradleException('Missing Nomino Firebase Android client')
+        defaultConfig {
+            resValue 'string', 'google_app_id', client.client_info.mobilesdk_app_id
+            resValue 'string', 'google_api_key', client.api_key[0].current_key
+            resValue 'string', 'gcm_defaultSenderId', firebase.project_info.project_number
+            resValue 'string', 'project_id', firebase.project_info.project_id
+        }
+        sourceSets {
+            main.java.srcDir 'src/firebase/java'
+            debug.manifest.srcFile 'src/firebase/AndroidManifest.xml'
+            release.manifest.srcFile 'src/firebase/AndroidManifest.xml'
+        }
+    } else {
+        sourceSets.main.java.srcDir 'src/noPush/java'
     }
 
     signingConfigs {
@@ -82,6 +104,7 @@ android {
 }
 
 dependencies {
+    if (pushEnabled) implementation 'com.google.firebase:firebase-messaging:24.1.2'
     def composeBom = platform('androidx.compose:compose-bom:2025.05.00')
     implementation composeBom
     androidTestImplementation composeBom

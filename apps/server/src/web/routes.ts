@@ -1,7 +1,8 @@
+import { registerVoiceNotes } from './voice-notes.ts'
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { z } from 'zod'
 import { CALL } from '../../../../packages/shared/src/config/call.ts'
-import { dialTarget } from '../../../../packages/shared/src/nomino-id.ts'
+import { dialTarget, generateId } from '../../../../packages/shared/src/nomino-id.ts'
 import { getSession, issueWsTicket } from '../auth/index.ts'
 import { getPrivyWallets, privyConfigured } from '../auth/privy.ts'
 import { pushKey, validPushEndpoint } from './push.ts'
@@ -12,17 +13,23 @@ import { usernameProblem } from '../ledger/users.ts'
 import { registerHttpSignaling } from './http-signaling.ts'
 import { ensureIdentity } from './identity.ts'
 
-export const profileSelect = 'id,nomino_id,handle,display_name,email,rate_per_second,rate_confirmed,address,avatar_url'
+export const profileSelect = 'id,nomino_id,handle,display_name,email,rate_per_second,rate_confirmed,address,avatar_url,incoming_policy'
 export function publicRate(row: { rate_per_second: string | null }) {
   return row.rate_per_second ?? String(CALL.DEFAULT_RATE_PER_SECOND)
 }
-export async function resolveTarget(input: string) {
+export async function resolveTarget(input: string, guest?: string) {
   const trimmed = input.trim()
   const target =
     dialTarget(trimmed) ??
     (/^[a-z0-9_]{3,20}$/i.test(trimmed) ? dialTarget('@' + trimmed) : null)
   if (!target) return null
   const byHandle = target.startsWith('@')
+  if (!byHandle && guest) {
+    const { rows } = await db().query(`select u.id,p.alias as nomino_id,true as temporary,
+      u.incoming_policy,u.rate_confirmed from web_passes p join users u on u.id=p.owner
+      where p.alias=$1 and p.guest=$2 and not p.revoked and p.expires_at>now()`, [target, guest])
+    if (rows[0]) return rows[0]
+  }
   return (
     (
       await db().query(
@@ -33,6 +40,12 @@ export async function resolveTarget(input: string) {
   )
 }
 
+async function visiblePresence(owner: string, viewer: string) {
+  const { rows } = await db().query('select kind from web_relations where owner=$1 and peer=$2', [owner, viewer])
+  return rows.some(r => r.kind === 'contact') && !rows.some(r => r.kind === 'block') &&
+    (await kv().exists(`presence:${owner}`)) > 0
+}
+
 export async function registerWeb(app: FastifyInstance) {
   app.get('/web/config', () => ({privyAppId: config.privy.appId ?? ''}))
   async function signed(req: FastifyRequest, _reply: FastifyReply) {
@@ -40,9 +53,61 @@ export async function registerWeb(app: FastifyInstance) {
     if (!session) throw Object.assign(Error('unauthorized'), { statusCode: 401 })
     if (await rateLimited('web', session.userId, 240, 60))
       throw Object.assign(Error('rate-limited'), { statusCode: 429 })
+    _reply.header('Cache-Control','private, no-store')
     req.session = session
   }
   registerHttpSignaling(app, signed)
+  registerVoiceNotes(app, signed)
+  app.put('/web/android-push', { preHandler: signed }, async (req, reply) => {
+    const input = z.object({
+      device: z.uuid(), token: z.string().regex(/^[A-Za-z0-9_:.-]{32,2048}$/).nullable(),
+    }).strict().safeParse(req.body)
+    if (!input.success) return reply.code(400).send({ error: 'invalid-token' })
+    const { device, token } = input.data
+    const owner = req.session!.userId
+    if (token === null) {
+      await db().query('delete from android_push where owner=$1 and device=$2', [owner, device])
+      return { registered: false }
+    }
+    if (await rateLimited('push-registration', owner, 10, 60)) return reply.code(429).send({ error: 'rate-limited' })
+    await db().query('delete from android_push where token=$1 and (owner<>$2 or device<>$3)', [token, owner, device])
+    await db().query(`insert into android_push(owner,device,token) values($1,$2,$3)
+      on conflict(owner,device) do update set token=excluded.token, updated_at=now()`, [owner, device, token])
+    await db().query(`delete from android_push where owner=$1 and token in (
+      select token from android_push where owner=$1 order by updated_at desc,token offset $2)`,
+      [owner, config.maxPushSubscriptions])
+    return { registered: true }
+  })
+  app.post('/web/voice-pass', { preHandler: signed }, async (req, reply) => {
+    const parsed = z.discriminatedUnion('action', [
+      z.object({ action:z.literal('issue'), target:z.string().max(40), free:z.literal(true),
+        seconds:z.int().min(60).max(86400) }).strict(),
+      z.object({ action:z.literal('revoke'), alias:z.string().regex(/^\d{12}$/) }).strict(),
+    ]).safeParse(req.body)
+    if (!parsed.success) return reply.code(400).send({error:'bad-request'})
+    const uid=req.session!.userId
+    const data=parsed.data
+    if (data.action==='revoke') {
+      await db().query('update web_passes set revoked=true where owner=$1 and alias=$2',[uid,data.alias])
+      return {ok:true}
+    }
+    if (await rateLimited('issue-pass',uid,10,3600)) return reply.code(429).send({error:'rate-limited'})
+    const guest=await resolveTarget(data.target)
+    if (!guest || guest.id===uid) return reply.code(404).send({error:'unavailable'})
+    const { rows } = await db().query(`with reserved as (
+      insert into nomino_ids(id) values($1) on conflict do nothing returning id)
+      insert into web_passes(alias,owner,guest,expires_at)
+      select id,$2,$3,now()+$4*interval '1 second' from reserved returning alias,expires_at`,
+      [generateId(),uid,guest.id,data.seconds])
+    if(!rows[0]) return reply.code(409).send({error:'retry'})
+    return {alias:rows[0].alias,expiresAt:rows[0].expires_at}
+  })
+  app.put('/web/incoming', { preHandler: signed }, async (req, reply) => {
+    const parsed = z.object({ policy: z.enum(['everyone','contacts','nobody']) }).strict().safeParse(req.body)
+    if (!parsed.success) return reply.code(400).send({ error: 'invalid-policy' })
+    await db().query('update users set incoming_policy=$2 where id=$1', [req.session!.userId, parsed.data.policy])
+    return parsed.data
+  })
   app.post('/web/ticket', { preHandler: signed }, async (req, reply) => {
     const result = z.object({ device: z.uuid() }).strict().safeParse(req.body)
     if (!result.success) return reply.code(400).send({ error: 'invalid-device' })
@@ -104,7 +169,7 @@ export async function registerWeb(app: FastifyInstance) {
     const name = (req.params as { handle: string }).handle
     if (usernameProblem(name)) return reply.code(404).send({ error: 'not-found' })
     const p = await resolveTarget('@' + name)
-    if (!p?.rate_confirmed) return reply.code(404).send({ error: 'not-found' })
+    if (!p?.rate_confirmed || p.incoming_policy !== 'everyone') return reply.code(404).send({ error: 'not-found' })
     return {
       handle: p.handle,
       displayName: p.display_name,
@@ -113,8 +178,8 @@ export async function registerWeb(app: FastifyInstance) {
     }
   })
   app.get('/web/lookup/:target', { preHandler: signed }, async (req) => {
-    const raw = decodeURIComponent((req.params as { target: string }).target ?? '').trim()
-    const peer = await resolveTarget(raw)
+    const raw = ((req.params as { target: string }).target ?? '').trim()
+    const peer = await resolveTarget(raw,req.session!.userId)
     if (!peer) return { exists: false }
     if (!peer.nomino_id || !/^\d{12}$/.test(peer.nomino_id)) {
       peer.nomino_id = await ensureIdentity(peer.id)
@@ -144,8 +209,13 @@ export async function registerWeb(app: FastifyInstance) {
       [uid, peer.id],
     )
     const isMyContact = myContacts.rows.length > 0
-    const isContact = rels.rows.some((r) => r.kind === 'contact') || isMyContact
-    const online = (await kv().exists(`presence:${peer.id}`)) > 0
+    const isContact = rels.rows.some((r) => r.kind === 'contact')
+    if (peer.incoming_policy==='nobody' || (peer.incoming_policy==='contacts' && !isContact && !peer.temporary))
+      return {exists:false}
+    if (peer.temporary) return { exists:true, isSelf:false, nominoId:peer.nomino_id, handle:null,
+      displayName:null, avatarUrl:null, ratePerSecond:'0', isDefault:false,
+      isContact:true, isMyContact:false, online:false }
+    const online = isContact && (await kv().exists(`presence:${peer.id}`)) > 0
     return {
       exists: true,
       isSelf: false,
@@ -199,6 +269,7 @@ export async function registerWeb(app: FastifyInstance) {
       email,
       ratePerSecond: p.rate_per_second,
       rateConfirmed: p.rate_confirmed,
+      incomingPolicy: p.incoming_policy,
       address: p.address,
       avatarUrl: p.avatar_url ?? null,
     }
@@ -240,17 +311,18 @@ export async function registerWeb(app: FastifyInstance) {
       `select c.id, c.created_at as at,c.reason,c.active_at,c.ended_at,c.rate::text as rate,
       case when c.caller=$1 then 'outgoing' else 'incoming' end as direction,
       case when c.caller<>$1 then coalesce('@'||p.handle, p.nomino_id)
-        when c.reason in ('no_answer','cancelled') then coalesce('@'||recipient.handle, c.target)
+        when c.temporary or c.reason in ('no_answer','cancelled') then c.target
         else coalesce('@'||recipient.handle, recipient.nomino_id, c.target) end as peer,
-      case when c.caller<>$1 then p.avatar_url else recipient.avatar_url end as peer_avatar,
-      case when c.caller<>$1 then p.display_name else recipient.display_name end as peer_display_name
+      case when c.caller<>$1 then p.avatar_url when c.temporary or c.reason in ('no_answer','cancelled') then null else recipient.avatar_url end as peer_avatar,
+      case when c.caller<>$1 then p.display_name when c.temporary or c.reason in ('no_answer','cancelled') then null else recipient.display_name end as peer_display_name
       from web_calls c join users p on p.id=c.caller left join users recipient on recipient.id=c.callee
       where (c.caller=$1 or c.callee=$1) and c.state='ended' order by c.created_at desc limit 100`,
       [uid],
     )
     return rows.map((r) => {
       const secs = r.active_at ? Math.max(0, Math.floor((+r.ended_at - +r.active_at) / 1000)) : 0
-      const amt = secs > 0 && r.rate ? (BigInt(r.rate) * BigInt(secs)).toString() : '0'
+      // The gated v4 rail has no settlement receipts. Never infer charges from wall time.
+      const amt = '0'
       return {
         id: r.id,
         at: r.at,
@@ -287,7 +359,7 @@ export async function registerWeb(app: FastifyInstance) {
         handle: r.handle ?? null,
         displayName: r.displayName ?? null,
         avatarUrl: r.avatarUrl ?? null,
-        online: r.peerId ? (await kv().exists(`presence:${r.peerId}`)) > 0 : false,
+        online: r.peerId ? await visiblePresence(r.peerId, req.session!.userId) : false,
       })),
     )
   })
@@ -305,6 +377,10 @@ export async function registerWeb(app: FastifyInstance) {
     const peer = await resolveTarget(target)
     if (!result.data.remove) {
       if (!peer) return reply.code(404).send({ error: 'user-not-found' })
+      const relation = await db().query('select kind from web_relations where owner=$1 and peer=$2',[peer.id,owner])
+      if (relation.rows.some(r=>r.kind==='block') || peer.incoming_policy==='nobody' ||
+          (peer.incoming_policy==='contacts' && !relation.rows.some(r=>r.kind==='contact')))
+        return reply.code(404).send({error:'user-not-found'})
       if (peer.id === owner) return reply.code(400).send({ error: 'self-contact' })
       if (!peer.nomino_id || !/^\d{12}$/.test(peer.nomino_id)) {
         peer.nomino_id = await ensureIdentity(peer.id)

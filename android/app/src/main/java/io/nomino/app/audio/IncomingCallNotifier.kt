@@ -64,8 +64,8 @@ class IncomingCallNotifier(private val context: Context) {
             description = "High-priority lock-screen and heads-up call notifications (ringtone is played exclusively by Nomino)"
             setSound(null, null)
             enableVibration(false)
-            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
-            setBypassDnd(true)
+            lockscreenVisibility = Notification.VISIBILITY_PRIVATE
+
         }
         notificationManager.createNotificationChannel(incomingChannel)
 
@@ -77,16 +77,21 @@ class IncomingCallNotifier(private val context: Context) {
             description = "Live status bar notification while you are on a Nomino call"
             setSound(null, null)
             enableVibration(false)
-            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            lockscreenVisibility = Notification.VISIBILITY_PRIVATE
         }
         notificationManager.createNotificationChannel(ongoingChannel)
     }
 
-    fun startRinging(callId: String, callerLabel: String, callerIdFormatted: String) {
+    fun startRinging(callId: String, callerLabel: String, callerIdFormatted: String, expiresAt: Long) {
+        val remaining = expiresAt - System.currentTimeMillis()
+        if (remaining <= 0) return
         if (ringingCallId == callId) return
         stopRingtoneOnly()
         ongoingCallKey = null
         ringingCallId = callId
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+            if (ringingCallId == callId) stopRinging()
+        }, remaining)
 
         // 1. Play user's own system default ringtone exclusively from the app
         runCatching {
@@ -145,15 +150,17 @@ class IncomingCallNotifier(private val context: Context) {
                 .addPerson(callerPerson)
                 .setPriority(NotificationCompat.PRIORITY_MAX)
                 .setCategory(NotificationCompat.CATEGORY_CALL)
-                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
                 .setSilent(true)
                 .setSound(null)
                 .setOngoing(true)
                 .setAutoCancel(false)
                 .setContentIntent(openCallPi)
+                .setTimeoutAfter(remaining)
                 .setFullScreenIntent(openCallPi, true)
                 .build()
             notificationManager.notify(NOTIFICATION_ID_CALL, notification)
+            NominoCallPresenceService.start(appContext, NOTIFICATION_ID_CALL, notification, false)
         }
     }
 
@@ -206,7 +213,7 @@ class IncomingCallNotifier(private val context: Context) {
                 .addPerson(peerPerson)
                 .setPriority(NotificationCompat.PRIORITY_DEFAULT)
                 .setCategory(NotificationCompat.CATEGORY_CALL)
-                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
                 .setSilent(true)
                 .setSound(null)
                 .setOngoing(true)
@@ -221,7 +228,9 @@ class IncomingCallNotifier(private val context: Context) {
                 builder.setShowWhen(false)
             }
 
-            notificationManager.notify(NOTIFICATION_ID_CALL, builder.build())
+            val notification = builder.build()
+            notificationManager.notify(NOTIFICATION_ID_CALL, notification)
+            NominoCallPresenceService.start(appContext, NOTIFICATION_ID_CALL, notification, startedAtMs != null)
         }
     }
 
@@ -231,7 +240,24 @@ class IncomingCallNotifier(private val context: Context) {
         runCatching { r?.stop() }
     }
 
+    fun missed(id: String) {
+        if (!hasNotificationPermission(appContext)) return
+        ensureChannels()
+        val notification = NotificationCompat.Builder(appContext, CHANNEL_ONGOING_CALLS)
+            .setSmallIcon(R.mipmap.ic_launcher).setContentTitle("Missed Nomino call")
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setAutoCancel(true)
+            .setContentIntent(buildActivityPendingIntent(ACTION_OPEN_CALL, id, REQ_OPEN_CALL)).build()
+        notificationManager.notify("missed", id.hashCode(), notification)
+    }
+
+    fun cancelInvitation(id: String) {
+        if (ringingCallId == id) stopRinging()
+    }
+
     fun stopRinging() {
+        appContext.getSharedPreferences("nomino_call_actions", Context.MODE_PRIVATE)
+            .edit().remove("answer").apply()
+        NominoCallPresenceService.stop(appContext)
         ringingCallId = null
         ongoingCallKey = null
         stopRingtoneOnly()
@@ -250,10 +276,16 @@ class IncomingCallNotifier(private val context: Context) {
                 Intent.FLAG_ACTIVITY_CLEAR_TOP
             putExtra(EXTRA_CALL_ID, callId)
             putExtra(EXTRA_CALL_ACTION, action)
+            if (action == ACTION_ANSWER_CALL) {
+                val nonce = java.util.UUID.randomUUID().toString()
+                appContext.getSharedPreferences("nomino_call_actions", Context.MODE_PRIVATE)
+                    .edit().putString("answer", "$callId/$nonce").apply()
+                putExtra("answer_nonce", nonce)
+            }
         }
         return PendingIntent.getActivity(
             appContext,
-            requestCode,
+            requestCode xor callId.hashCode(),
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
@@ -270,13 +302,25 @@ class IncomingCallNotifier(private val context: Context) {
         }
         return PendingIntent.getBroadcast(
             appContext,
-            requestCode,
+            requestCode xor callId.hashCode(),
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
     }
 
     companion object {
+        fun consumeAnswer(context: Context, intent: Intent, id: String): Boolean {
+            val nonce = intent.getStringExtra("answer_nonce") ?: return false
+            val store = context.getSharedPreferences("nomino_call_actions", Context.MODE_PRIVATE)
+            if (id.isBlank() || store.getString("answer", null) != "$id/$nonce") return false
+            store.edit().remove("answer").apply()
+            return true
+        }
+
+        private var instance: IncomingCallNotifier? = null
+        @Synchronized fun shared(context: Context): IncomingCallNotifier =
+            instance ?: IncomingCallNotifier(context.applicationContext).also { instance = it }
+
         const val CHANNEL_INCOMING_CALLS = "nomino_incoming_calls_silent_v3"
         const val CHANNEL_ONGOING_CALLS = "nomino_ongoing_calls_v1"
         const val NOTIFICATION_ID_CALL = 4401

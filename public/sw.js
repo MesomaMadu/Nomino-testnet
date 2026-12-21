@@ -3,9 +3,21 @@
 self.addEventListener('install', () => self.skipWaiting())
 self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()))
 self.addEventListener('push', event => {
-  event.waitUntil(self.registration.showNotification('Incoming Nomino call', {
-    body: 'Open Nomino to answer.', icon: '/icon-192.png', tag: 'nomino-invite'
-  }))
+  event.waitUntil((async () => {
+    const {callId,expiresAt,cancel}=event.data?.json()??{}
+    if (callId && cancel) {
+      for(const note of await self.registration.getNotifications({tag:'nomino-'+callId})) note.close()
+      return
+    }
+    if (!callId || !(expiresAt>Date.now())) return
+    const r=await fetch('/api/web/signal/invite/'+encodeURIComponent(callId), {cache:'no-store'})
+    if(!r.ok) return
+    const status=await r.json()
+    if(!status.ringing || status.expiresAt<=Date.now()) return
+    await self.registration.showNotification('Incoming Nomino call', {
+      body:'Open Nomino to answer.',icon:'/icon-192.png',tag:'nomino-'+callId,data:{callId,expiresAt}
+    })
+  })())
 })
 self.addEventListener('notificationclick', event => {
   event.notification.close()

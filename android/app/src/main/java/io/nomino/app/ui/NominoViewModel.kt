@@ -87,7 +87,7 @@ class NominoViewModel(application: Application) : AndroidViewModel(application) 
     private val appContext = application.applicationContext
     private val api = NominoApi(appContext)
     private val audio = NativeAudioController(appContext)
-    private val notifier = IncomingCallNotifier(appContext)
+    private val notifier = IncomingCallNotifier.shared(appContext)
     private val prefs = appContext.getSharedPreferences("nomino_app_state", Context.MODE_PRIVATE)
     private val deviceId: String = prefs.getString("device_id", null) ?: UUID.randomUUID().toString().also {
         prefs.edit().putString("device_id", it).apply()
@@ -125,32 +125,54 @@ class NominoViewModel(application: Application) : AndroidViewModel(application) 
                         s.copy(activeCall = s.activeCall.copy(audioConnected = true))
                     } else s
                 }
-                sendSignal("media:ready", callId)
+                repeat(4) {
+                    val c = _state.value.activeCall
+                    if (c?.callId != callId || c.phase != "connecting") return@launch
+                    sendSignal("media:ready", callId)
+                    delay(2000)
+                }
             }
         },
         onFailed = { callId ->
             viewModelScope.launch {
-                val current = _state.value.activeCall
-                if (current?.callId == callId && current.phase != "ended") {
-                    sendSignal("call:end", callId, JSONObject().put("reason", "network"))
-                    cleanupCallMedia()
-                    if (current.phase == "active") {
-                        _state.update {
-                            it.copy(
-                                activeCall = current.copy(phase = "ended", reason = "network"),
-                                lockedEscrowUsdc = 0.0,
-                            )
-                        }
-                    } else {
-                        _state.update { it.copy(activeCall = null, lockedEscrowUsdc = 0.0) }
-                        showToast("Audio connection could not be established.")
-                    }
+                _state.update { s ->
+                    if (s.activeCall?.callId == callId) s.copy(activeCall = s.activeCall.copy(audioConnected = false)) else s
                 }
             }
         },
     )
 
+    private val telecom = io.nomino.app.audio.TelecomSession(appContext,
+        onAnswerRequest = { acceptIncomingCall() },
+        onHangup = { endCall() },
+        onAudioChange = { _ ->
+            val current = _state.value.activeCall
+            if (current?.phase == "active") refreshAudio()
+
+        })
+    private fun refreshAudio() {
+        val c = _state.value.activeCall ?: return
+        val interrupted = audio.interrupted || telecom.onHold
+        rtcEngine.setMuted(interrupted || telecom.suspended || c.muted || c.phase != "active")
+        rtcEngine.setPlayback(!interrupted)
+        sendSignal("media:health", c.callId, JSONObject().put("status", if (interrupted) "interrupted" else "healthy"))
+    }
+    private var invitationExpiry: Job? = null
+    private var lastAck = 0L
+    private var lastRestart = 0L
+    private var recoveryStart = 0L
+    private var restarts = 0
+    private val revisions = linkedMapOf<String, Int>()
+
     init {
+        audio.onFocusChanged = { interrupted ->
+            viewModelScope.launch {
+                val c = _state.value.activeCall
+                if (c?.phase == "active") {
+                    refreshAudio()
+                }
+            }
+        }
         bootstrap()
         observeCallNotificationActions()
     }
@@ -170,17 +192,17 @@ class NominoViewModel(application: Application) : AndroidViewModel(application) 
         val current = _state.value.activeCall
         when (action) {
             IncomingCallNotifier.ACTION_DECLINE_CALL -> {
-                if (current != null && (callId.isBlank() || current.callId == callId)) {
+                if (current?.isIncomingRinging == true && current.callId == callId) {
                     declineIncomingCall()
                 } else {
-                    notifier.stopRinging()
+                    notifier.cancelInvitation(callId)
                 }
             }
             IncomingCallNotifier.ACTION_END_CALL -> {
                 if (current != null && (callId.isBlank() || current.callId == callId)) {
                     endCall()
                 } else {
-                    notifier.stopRinging()
+                    notifier.cancelInvitation(callId)
                 }
             }
             IncomingCallNotifier.ACTION_ANSWER_CALL -> {
@@ -586,6 +608,7 @@ class NominoViewModel(application: Application) : AndroidViewModel(application) 
             persistSavedAccounts(remaining, activeId = remaining.firstOrNull()?.nominoId ?: "")
             if (_state.value.account?.nominoId == nominoId) {
                 stopSignalingLoop()
+                runCatching { api.registerPush(deviceId, null) }
                 api.logout()
             }
             val next = remaining.firstOrNull()
@@ -758,20 +781,17 @@ class NominoViewModel(application: Application) : AndroidViewModel(application) 
                 _state.update { it.copy(provisioningStage = 2) }
                 delay(760)
 
-                // Stage 3: Creating Arc Smart Account or linking imported Seed Phrase wallet
+                // The native handoff already bound the server-verified embedded wallet.
                 _state.update { it.copy(provisioningStage = 3) }
-                if (!existingOnly) {
-                    val wallet = withContext(Dispatchers.Default) {
-                        if (s.walletChoice == WalletSetupChoice.IMPORT_SEED) {
-                            WalletKeyDerivation.importSeedOrPrivateKey(s.seedImportInput)
-                        } else {
-                            WalletKeyDerivation.createSmartAccountWallet()
-                        }
+                val address = _state.value.account?.address
+                check(!address.isNullOrBlank()) { "Sign in again to verify your wallet." }
+                if (!existingOnly && s.walletChoice == WalletSetupChoice.IMPORT_SEED) {
+                    val imported = withContext(Dispatchers.Default) {
+                        WalletKeyDerivation.importSeedOrPrivateKey(s.seedImportInput)
                     }
-                    val currentAddr = _state.value.account?.address
-                    if (s.walletChoice == WalletSetupChoice.IMPORT_SEED || currentAddr.isNullOrBlank()) {
-                        WalletKeyDerivation.persistLocalWallet(appContext, wallet)
-                        api.linkWallet(wallet.address)
+                    _state.update { it.copy(seedImportInput = "") }
+                    check(imported.address.equals(address, ignoreCase = true)) {
+                        "Only the wallet verified for this account can be used."
                     }
                 }
                 delay(820)
@@ -896,13 +916,11 @@ class NominoViewModel(application: Application) : AndroidViewModel(application) 
             _state.update { it.copy(balanceRefreshing = true) }
             try {
                 val bal = api.getArcUsdcBalance(address)
-                val escrowAllow = api.getEscrowAllowanceUsdc(address) ?: 0.0
-                val activeLock = _state.value.activeCall?.takeIf { !it.isFreeContact && it.phase != "ended" }?.budgetUsdc ?: 0.0
                 if (bal != null) {
                     _state.update {
                         it.copy(
                             balanceUsdc = bal,
-                            lockedEscrowUsdc = maxOf(activeLock, escrowAllow.takeIf { v -> v > 0.0 && v <= 1000.0 } ?: 0.0),
+                            lockedEscrowUsdc = 0.0,
                         )
                     }
                     if (userTriggered) {
@@ -1014,6 +1032,7 @@ class NominoViewModel(application: Application) : AndroidViewModel(application) 
 
     private fun startSignalingLoop() {
         if (signalPollJob?.isActive == true) return
+        viewModelScope.launch { runCatching { io.nomino.app.audio.PushRegistration.bind(api, deviceId) } }
         signalPollJob = viewModelScope.launch {
             var pollCycles = 0
             while (isActive) {
@@ -1058,6 +1077,7 @@ class NominoViewModel(application: Application) : AndroidViewModel(application) 
     private fun stopSignalingLoop() {
         signalPollJob?.cancel()
         signalPollJob = null
+        lastSignalId = 0L
         cleanupCallMedia()
     }
 
@@ -1072,7 +1092,10 @@ class NominoViewModel(application: Application) : AndroidViewModel(application) 
                     handleSignalPacket(pkt)
                 }
             } catch (e: Exception) {
-                if (type == "call:invite") {
+                if (type == "call:invite" && _state.value.activeCall?.callId == callId &&
+                    _state.value.activeCall?.phase == "calling") {
+                    cleanupCallMedia()
+                    sendSignal("call:cancel", callId)
                     _state.update { it.copy(activeCall = null) }
                     showToast(e.message ?: "Could not reach Nomino calling service.")
                 }
@@ -1084,8 +1107,14 @@ class NominoViewModel(application: Application) : AndroidViewModel(application) 
         val type = pkt.optString("t")
         val callId = pkt.optString("callId")
 
+        if (type.startsWith("rtc:") && _state.value.activeCall?.callId != callId) return
         when (type) {
-            "error" -> {
+            "media:health" -> if (_state.value.activeCall?.callId == callId) {
+                lastAck = android.os.SystemClock.elapsedRealtime()
+                if (pkt.optBoolean("restart") && !audio.interrupted && !telecom.onHold) restart(callId)
+            }
+            "rtc:restart" -> if (_state.value.activeCall?.direction == "outgoing") restart(callId)
+            "error"  -> {
                 val code = pkt.optString("code")
                 if (code == "call-ended") {
                     val current = _state.value.activeCall
@@ -1102,6 +1131,7 @@ class NominoViewModel(application: Application) : AndroidViewModel(application) 
                     }
                     return
                 }
+                if (_state.value.activeCall?.phase == "active" && code != "invalid-call") return
                 val msg = when (code) {
                     "user-not-found" -> "User not available on Nomino."
                     "user-offline" -> "This user is currently offline."
@@ -1128,6 +1158,26 @@ class NominoViewModel(application: Application) : AndroidViewModel(application) 
 
             "call:state" -> {
                 val phase = pkt.optString("phase")
+                val revision = pkt.optInt("revision", 0)
+                if ((revisions[callId] ?: -1) >= revision) return
+                val expiresAt = pkt.optLong("expiresAt", 0)
+                if (phase != "ended" && expiresAt <= System.currentTimeMillis()) return
+                if (phase in listOf("active", "connecting", "ended") && _state.value.activeCall?.callId != callId) return
+                if (phase in listOf("active", "connecting") && pkt.optString("ratePerSecond") != "0") return
+                invitationExpiry?.cancel()
+                if (phase in listOf("calling", "ringing", "connecting")) {
+                    invitationExpiry = viewModelScope.launch {
+                        delay((expiresAt - System.currentTimeMillis()).coerceAtLeast(1))
+                        val active = _state.value.activeCall ?: return@launch
+                        if (active.callId != callId || active.phase != phase) return@launch
+                        cleanupCallMedia()
+                        if (active.direction == "incoming" && phase != "connecting") notifier.missed(callId)
+                        _state.update { it.copy(activeCall = active.copy(phase = "ended",
+                            reason = if (phase == "connecting") "network" else "no_answer")) }
+                    }
+                }
+                revisions[callId] = revision
+                if (revisions.size > 128) revisions.remove(revisions.keys.first())
                 val direction = pkt.optString("direction", "outgoing")
                 val peer = pkt.optString("peer")
                 val peerDisplayName = pkt.optString("peerDisplayName").takeIf { it.isNotBlank() && it != "null" }
@@ -1164,13 +1214,14 @@ class NominoViewModel(application: Application) : AndroidViewModel(application) 
                 _state.update {
                     it.copy(
                         activeCall = nextCall,
-                        lockedEscrowUsdc = if (!nextCall.isFreeContact && phase != "ended") budget else 0.0,
+                        lockedEscrowUsdc = 0.0,
                     )
                 }
 
                 // Keep Android CallStyle notification & device ringtone 100% in sync with live call state
                 when {
                     direction == "incoming" && (phase == "calling" || phase == "ringing") -> {
+                        telecom.begin(callId, nextCall.peerLabel, true)
                         if (phase == "calling" && deliveredCallId != callId) {
                             deliveredCallId = callId
                             sendSignal("call:delivered", callId)
@@ -1178,10 +1229,10 @@ class NominoViewModel(application: Application) : AndroidViewModel(application) 
                         if (pendingAutoAnswerCallId == callId) {
                             pendingAutoAnswerCallId = null
                             notifier.showOngoingCall(callId, nextCall.peerLabel, "Connecting…", null)
-                            viewModelScope.launch(Dispatchers.IO) { audio.startCallAudio(nextCall.speaker) }
+                            viewModelScope.launch(Dispatchers.IO) { if (!telecom.managed) audio.startCallAudio(nextCall.speaker) }
                             sendSignal("call:answer", callId)
                         } else {
-                            notifier.startRinging(callId, nextCall.peerLabel, nextCall.peerIdFormatted)
+                            notifier.startRinging(callId, nextCall.peerLabel, nextCall.peerIdFormatted, expiresAt)
                         }
                     }
                     direction == "outgoing" && (phase == "calling" || phase == "ringing") -> {
@@ -1201,18 +1252,21 @@ class NominoViewModel(application: Application) : AndroidViewModel(application) 
 
                 // When call transitions to connecting, request TURN/STUN config and start audio routing off main thread
                 if (phase == "connecting" && prevSame?.phase != "connecting") {
-                    viewModelScope.launch(Dispatchers.IO) { audio.startCallAudio(nextCall.speaker) }
+                    viewModelScope.launch(Dispatchers.IO) { if (!telecom.managed) audio.startCallAudio(nextCall.speaker) }
                     sendSignal("rtc:config", callId)
                 }
 
                 // ONLY start counting seconds when server verifies phase == "active"!
                 if (phase == "active") {
-                    rtcEngine.setMuted(nextCall.muted)
+                    lastAck = android.os.SystemClock.elapsedRealtime()
+                    telecom.activate()
+                    refreshAudio()
                     startActiveClockLoop(callId)
                 }
 
                 if (phase == "ended") {
                     cleanupCallMedia()
+                    if (direction == "incoming" && reason == "no_answer") notifier.missed(callId)
                     val hadLiveTalk = prevSame?.phase == "active" ||
                         (prevSame?.phase == "ended" && prevSame.reason == "completed") ||
                         nextCall.seconds > 0
@@ -1240,7 +1294,7 @@ class NominoViewModel(application: Application) : AndroidViewModel(application) 
                     callId = callId,
                     isOutgoing = current.direction == "outgoing",
                     iceServersJson = servers,
-                    muted = current.muted,
+
                 )
             }
 
@@ -1261,11 +1315,55 @@ class NominoViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    private fun restart(callId: String) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - lastRestart < 6000 || restarts >= 2) return
+        lastRestart = now
+        restarts++
+        if (_state.value.activeCall?.direction == "outgoing") rtcEngine.restartIce(callId)
+        else sendSignal("rtc:restart", callId)
+    }
+
     private fun startActiveClockLoop(callId: String) {
         if (activeCallTimerJob?.isActive == true) return
         activeCallTimerJob = viewModelScope.launch {
+            var tick = 0
             while (isActive) {
                 delay(1000)
+                if (android.os.SystemClock.elapsedRealtime() - lastAck >= 25000) {
+                    val c = _state.value.activeCall ?: return@launch
+                    if (c.callId == callId) {
+                        cleanupCallMedia()
+                        _state.update { it.copy(activeCall = c.copy(phase = "ended", reason = "network")) }
+                    }
+                    return@launch
+                }
+                if (tick++ % 4 == 0) rtcEngine.sample(callId) { packet, degraded, disconnected ->
+                    viewModelScope.launch {
+                        val c = _state.value.activeCall ?: return@launch
+                        if (c.callId != callId || c.phase != "active") return@launch
+                        val now = android.os.SystemClock.elapsedRealtime()
+                        val status = when {
+                            audio.interrupted || telecom.onHold -> "interrupted"
+                            disconnected -> "reconnecting"
+                            degraded -> "degraded"
+                            else -> "healthy"
+                        }
+                        if (disconnected && !audio.interrupted && !telecom.onHold) {
+                            if (recoveryStart == 0L) recoveryStart = now
+                            if (now - recoveryStart >= 6000) restart(callId)
+                        } else {
+                            recoveryStart = 0L
+                            restarts = 0
+                        }
+                        val health = JSONObject().put("status", status)
+                            .put("muted", c.muted || telecom.suspended)
+                            .put("sentPackets", packet.remove("sentPackets"))
+                            .put("receivedPackets", packet.optLong("packetsReceived"))
+                        sendSignal("media:health", callId, health)
+                        sendSignal("rtc:stats", callId, packet)
+                    }
+                }
                 _state.update { s ->
                     val c = s.activeCall ?: return@update s
                     if (c.callId != callId || c.phase != "active") return@update s
@@ -1289,9 +1387,8 @@ class NominoViewModel(application: Application) : AndroidViewModel(application) 
             showToast("Finish your current call first.")
             return
         }
-        val balance = _state.value.balanceUsdc
-        if (!isFreeContact && balance != null && balance <= 0.0) {
-            showToast("Fund Arc Testnet USDC at faucet.circle.com to call unsaved users.")
+        if (!isFreeContact) {
+            showToast("Paid calling is unavailable. Ask the recipient to save you as a contact.")
             return
         }
         val callId = UUID.randomUUID().toString()
@@ -1308,6 +1405,7 @@ class NominoViewModel(application: Application) : AndroidViewModel(application) 
             seconds = 0,
         )
         _state.update { it.copy(activeCall = outgoing) }
+        telecom.begin(callId, outgoing.peerLabel, false)
         notifier.showOngoingCall(callId, outgoing.peerLabel, "Calling…", null)
         sendSignal("call:invite", callId, JSONObject().put("to", target))
     }
@@ -1316,7 +1414,7 @@ class NominoViewModel(application: Application) : AndroidViewModel(application) 
         val c = _state.value.activeCall ?: return
         if (!c.isIncomingRinging) return
         notifier.showOngoingCall(c.callId, c.peerLabel, "Connecting…", null)
-        viewModelScope.launch(Dispatchers.IO) { audio.startCallAudio(c.speaker) }
+        viewModelScope.launch(Dispatchers.IO) { if (!telecom.managed) audio.startCallAudio(c.speaker) }
         sendSignal("call:answer", c.callId)
     }
 
@@ -1331,15 +1429,14 @@ class NominoViewModel(application: Application) : AndroidViewModel(application) 
     fun toggleMute() {
         val c = _state.value.activeCall ?: return
         val next = !c.muted
-        viewModelScope.launch(Dispatchers.IO) { audio.setMuted(next) }
-        rtcEngine.setMuted(next)
+        rtcEngine.setMuted(next || telecom.suspended || audio.interrupted || c.phase != "active")
         _state.update { it.copy(activeCall = c.copy(muted = next)) }
     }
 
     fun toggleSpeaker() {
         val c = _state.value.activeCall ?: return
         val next = !c.speaker
-        viewModelScope.launch(Dispatchers.IO) { audio.setSpeaker(next) }
+        viewModelScope.launch(Dispatchers.IO) { if (telecom.managed) telecom.route(next) else audio.setSpeaker(next) }
         _state.update { it.copy(activeCall = c.copy(speaker = next)) }
     }
 
@@ -1378,6 +1475,12 @@ class NominoViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     private fun cleanupCallMedia() {
+        invitationExpiry?.cancel()
+        _state.value.activeCall?.callId?.let { revisions[it] = Int.MAX_VALUE }
+        telecom.end()
+        recoveryStart = 0L
+        lastRestart = 0L
+        restarts = 0
         activeCallTimerJob?.cancel()
         activeCallTimerJob = null
         deliveredCallId = null
@@ -1481,6 +1584,7 @@ class NominoViewModel(application: Application) : AndroidViewModel(application) 
             val saved = loadSavedAccounts()
             val currentId = _state.value.account?.nominoId
             stopSignalingLoop()
+            runCatching { api.registerPush(deviceId, null) }
             api.logout()
             val primary = saved.find { it.nominoId == currentId } ?: saved.firstOrNull()
             val hasRegisteredSaved = primary != null && !primary.handle.isNullOrBlank() && !primary.address.isNullOrBlank()

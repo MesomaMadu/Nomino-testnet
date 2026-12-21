@@ -80,9 +80,7 @@ try {
     page.setDefaultTimeout(12000)
     page.on('websocket', ws => ws.on('socketerror', reason => console.error('Signaling socket:', reason.replace(/ticket\.[a-zA-Z0-9-]+/g,'ticket.[redacted]'))))
     page.on('pageerror', (error) => console.error('browser fixture:', error.message))
-    const connected = page.waitForEvent('websocket')
-    await page.goto(base + '/web/fixture/'+user)
-    await connected
+    await Promise.all([page.waitForEvent('websocket'), page.goto(base + '/web/fixture/' + user)])
     return page
   }
   const a = await open('caller'),

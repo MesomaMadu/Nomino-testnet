@@ -20,7 +20,7 @@ const chain = createPublicClient({ chain: arcTestnet, transport: http() })
 
 function MobileClient() {
   const privy = usePrivy()
-  const { wallets } = useWallets()
+  const { wallets, ready: walletsReady } = useWallets()
   const { createWallet } = useCreateWallet()
   const { exportWallet } = useExportWallet()
   const { sendCode, loginWithCode } = useLoginWithEmail()
@@ -50,7 +50,6 @@ function MobileClient() {
       const p = params.get('provider')
       if (p) sessionStorage.setItem('nomino:native-provider', p)
       if (params.get('direct') === '1') sessionStorage.setItem('nomino:native-direct', '1')
-      if (params.get('skip_wallet') === '1') sessionStorage.setItem('nomino:native-skip-wallet', '1')
       return true
     }
     return sessionStorage.getItem('nomino:native-auth') === '1'
@@ -118,23 +117,19 @@ function MobileClient() {
   }, [nativeMode, privy.ready, switchingAccount, privy.authenticated, initOAuth])
 
   useEffect(() => {
-    if (!nativeMode || !enabled || nativeHandoffStarted.current) return
+    if (!nativeMode || !enabled || !walletsReady || nativeHandoffStarted.current) return
     nativeHandoffStarted.current = true
     void (async () => {
       try {
-        const skipWallet = sessionStorage.getItem('nomino:native-skip-wallet') === '1'
-        if (!skipWallet && !account.data?.address) {
+        if (!account.data?.address) {
           const existing = wallets.find((w) => w.walletClientType === 'privy')
-          const addr = existing?.address ?? (await createWallet().catch(() => null))?.address
-          if (addr) {
-            await api('/me/wallet', { method: 'PUT', body: JSON.stringify({ address: addr }) }).catch(() => {})
-          }
+          const address = existing?.address ?? (await createWallet()).address
+          await api('/me/wallet', { method: 'PUT', body: JSON.stringify({ address }) })
         }
         const { code } = await api<{ code: string }>('/auth/native-code', { method: 'POST', body: '{}' })
         sessionStorage.removeItem('nomino:native-auth')
         sessionStorage.removeItem('nomino:native-provider')
         sessionStorage.removeItem('nomino:native-direct')
-        sessionStorage.removeItem('nomino:native-skip-wallet')
         sessionStorage.removeItem('nomino:native-hint')
         const deepLink = `io.nomino.app://auth?code=${encodeURIComponent(code)}`
         setNativeHandoffUrl(deepLink)
@@ -144,7 +139,7 @@ function MobileClient() {
         setAuthError('Signed in, but could not return to the Nomino app automatically. Tap retry.')
       }
     })()
-  }, [nativeMode, enabled, account.data?.address, wallets, createWallet])
+  }, [nativeMode, enabled, account.data?.address, walletsReady, wallets, createWallet])
 
   const recents = useQuery({
     queryKey: ['recents', did],

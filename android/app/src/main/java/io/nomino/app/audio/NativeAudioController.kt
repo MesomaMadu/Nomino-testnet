@@ -1,50 +1,52 @@
 package io.nomino.app.audio
 
 import android.content.Context
-import android.media.AudioDeviceInfo
-import android.media.AudioManager
+import android.media.*
 
-/**
- * Native Android 14+ communication audio router (earpiece vs speakerphone + mic mute).
- */
+/** Audio focus and routing for calls outside Telecom. Never change the device-wide microphone mute. */
 class NativeAudioController(context: Context) {
-    private val audioManager =
-        context.applicationContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-    private var previousMode: Int = AudioManager.MODE_NORMAL
+    private val manager = context.applicationContext.getSystemService(AudioManager::class.java)
+    private var previous = AudioManager.MODE_NORMAL
+    private var active = false
+    @Volatile var interrupted = false
+        private set
+    var onFocusChanged: (Boolean) -> Unit = {}
+    private val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+        .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+        .setOnAudioFocusChangeListener { change ->
+            if (active) {
+                interrupted = change != AudioManager.AUDIOFOCUS_GAIN
+                onFocusChanged(interrupted)
+            }
+        }.build()
 
-    fun startCallAudio(speakerOn: Boolean = false) {
-        runCatching {
-            previousMode = audioManager.mode
-            audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
-            setSpeaker(speakerOn)
-        }
+    @Synchronized fun startCallAudio(speakerOn: Boolean = false) {
+        if (active) return
+        active = true
+        previous = manager.mode
+        interrupted = manager.requestAudioFocus(focus) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        manager.mode = AudioManager.MODE_IN_COMMUNICATION
+        setSpeaker(speakerOn)
     }
 
     fun setSpeaker(enabled: Boolean) {
-        runCatching {
-            val targetType = if (enabled) {
-                AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
-            } else {
-                AudioDeviceInfo.TYPE_BUILTIN_EARPIECE
-            }
-            val device = audioManager.availableCommunicationDevices.firstOrNull { it.type == targetType }
-            if (device != null) {
-                audioManager.setCommunicationDevice(device)
-            }
+        if (!active) return
+        val choices = if (enabled) listOf(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER) else listOf(
+            AudioDeviceInfo.TYPE_BLE_HEADSET, AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
+            AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_USB_HEADSET, AudioDeviceInfo.TYPE_BUILTIN_EARPIECE)
+        val devices = manager.availableCommunicationDevices
+        choices.firstNotNullOfOrNull { kind -> devices.firstOrNull { it.type == kind } }?.let {
+            runCatching { manager.setCommunicationDevice(it) }
         }
     }
 
-    fun setMuted(muted: Boolean) {
-        runCatching {
-            audioManager.isMicrophoneMute = muted
-        }
-    }
-
-    fun stopCallAudio() {
-        runCatching {
-            audioManager.isMicrophoneMute = false
-            audioManager.clearCommunicationDevice()
-            audioManager.mode = previousMode
-        }
+    @Synchronized fun stopCallAudio() {
+        if (!active) return
+        active = false
+        interrupted = false
+        manager.abandonAudioFocusRequest(focus)
+        manager.clearCommunicationDevice()
+        manager.mode = previous
     }
 }

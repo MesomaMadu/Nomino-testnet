@@ -16,3 +16,5 @@ recovery_file*
 *.log
 previews/
 !.env.example
+
+android/app/google-services.json

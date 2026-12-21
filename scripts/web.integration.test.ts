@@ -31,6 +31,7 @@ mock.module('../apps/server/src/db/index.ts', () => ({
   ...originalDb,
   db: () => pool,
   rateLimited: async () => false,
+  kv: () => ({ exists: async () => 0, set: async () => 'OK' }),
 }))
 mock.module('../apps/server/src/auth/index.ts', () => ({
   ...originalAuth,
@@ -250,3 +251,176 @@ test.skipIf(!process.env.NOMINO_BROWSER_PATH)(
   },
   90_000,
 )
+
+test('HTTP and native devices share answer ownership, both-ready gate and bounded recovery', async () => {
+  await query("delete from web_relations")
+  await query("insert into web_relations values($1,$2,'contact')", [caller,callee])
+  const target=(await api('callee','/web/account')).json().nominoId
+  const a=crypto.randomUUID(), b=crypto.randomUUID(), other=crypto.randomUUID()
+  let id=crypto.randomUUID()
+  const send=async (device:string,t:string,fields:object={})=>{
+    const r=await api(device===a?'caller':'callee','/web/signal/send','POST',{device,message:{callId:id,t,...fields}})
+    expect(r.statusCode).toBe(200)
+    return r.json().packets[0]
+  }
+  const read=async()=> (await query('select * from web_calls where id=$1',[id])).rows[0] as {rate:string,active_at:Date|null,state:string,reason:string}
+  expect((await send(a,'call:invite',{to:target})).phase).toBe('calling')
+  expect((await send(a,'call:invite',{to:target})).phase).toBe('calling')
+  expect((await send(a,'call:invite',{to:'@other'})).code).toBe('invalid-call')
+  expect(String((await read()).rate)).not.toBe('0')
+  expect((await send(b,'call:answer')).reason).toBe('failed_lock')
+  expect((await send(a,'media:ready')).phase).toBe('ended')
+  expect((await read()).active_at).toBeNull()
+  await query("insert into web_relations values($1,$2,'contact')", [callee,caller])
+  id=crypto.randomUUID()
+  await send(a,'call:invite',{to:target})
+  expect((await api('callee','/web/signal/invite/'+id)).json().ringing).toBe(true)
+  expect((await send(b,'call:answer')).phase).toBe('connecting')
+  expect((await send(other,'call:answer')).code).toBe('invalid-call')
+  expect((await send(other,'rtc:config')).code).toBe('invalid-call')
+  expect((await send(a,'media:ready')).phase).toBe('connecting')
+  expect((await send(a,'media:ready')).phase).toBe('connecting')
+  expect((await send(b,'media:ready')).phase).toBe('active')
+  const flow=async(device:string,sentPackets:number,receivedPackets:number,muted=false)=>
+    send(device,'media:health',{status:'healthy',sentPackets,receivedPackets,muted})
+  await flow(a,10,10,true)
+  await flow(b,10,10)
+  await flow(a,20,20,true)
+  await flow(b,20,10)
+  await flow(a,30,30,true)
+  expect((await flow(b,30,10)).restart).toBe(false)
+  await flow(a,40,40)
+  expect((await flow(b,40,10)).restart).toBe(false)
+  await flow(a,50,50)
+  expect((await flow(b,50,10)).restart).toBe(true)
+  expect((await flow(b,60,60)).restart).toBe(false)
+  const started=String((await read()).active_at)
+  const real=Date.now, initial=real()
+  try {
+    Date.now=()=>initial+5000
+    await sweep()
+    expect((await read()).state).toBe('active')
+    Date.now=()=>initial+15000
+    const {restore}=await import('../apps/server/src/web/signaling.ts')
+    await restore()
+    expect((await send(a,'media:health',{status:'healthy'})).status).toBe('reconnecting')
+    expect((await send(b,'media:health',{status:'healthy'})).status).toBe('healthy')
+    expect(String((await read()).active_at)).toBe(started)
+    expect((await send(b,'media:health',{status:'interrupted'})).status).toBe('interrupted')
+    Date.now=()=>initial+15000+CALL.RECOVERY_MS+1
+    await sweep()
+    expect((await read()).reason).toBe('network')
+    expect((await send(b,'media:ready')).phase).toBe('ended')
+    expect((await api('callee','/web/signal/invite/'+id)).json().ringing).toBe(false)
+    const history=(await api('callee','/web/signal/poll?device='+b+'&after=0')).json()
+    expect(history.packets.some((p:Packet)=>p.phase==='ringing'||p.phase==='calling')).toBe(false)
+  } finally { Date.now=real }
+})
+
+test('incoming permissions are enforced without delivering suppressed calls',async()=>{
+  const device=crypto.randomUUID(), callId=crypto.randomUUID()
+  const to=(await api('callee','/web/account')).json().nominoId
+  expect((await api('callee','/web/incoming','PUT',{policy:'nobody'})).statusCode).toBe(200)
+  const r=await api('caller','/web/signal/send','POST',{device,message:{t:'call:invite',callId,to}})
+  expect(r.json().packets[0].phase).toBe('calling')
+  expect(((await query('select callee from web_calls where id=$1',[callId])).rows[0] as {callee:string|null})?.callee).toBeNull()
+  await api('caller','/web/signal/send','POST',{device,message:{t:'call:cancel',callId}})
+  await api('callee','/web/incoming','PUT',{policy:'everyone'})
+})
+
+test('voice notes require opt-in, encrypted upload, recipient receipt and deletion', async () => {
+  const { generateKeyPair, exportJWK } = await import('jose')
+  const { sealVoiceNote, openVoiceNote } = await import('../packages/shared/src/voice-note.ts')
+  const { privateKey, publicKey } = await generateKeyPair('RSA-OAEP-256')
+  const key = await exportJWK(publicKey)
+  const callId = crypto.randomUUID()
+  await query(`insert into web_calls(id,caller,callee,target,rate,state,reason,ended_at)
+    values($1,$2,$3,'@callee_b',0,'ended','network',now())`,[callId,caller,callee])
+  await query("insert into web_relations values($1,$2,'contact') on conflict do nothing",[callee,caller])
+  const getKey = () => api('caller','/web/voice-key/'+callId)
+  expect((await getKey()).statusCode).toBe(404)
+  expect((await api('callee','/web/voice-key','PUT',{key})).statusCode).toBe(200)
+  const data = new Uint8Array([1,2,3,4])
+  const message = await sealVoiceNote(callId, (await getKey()).json().key, data, true)
+  const upload = (overrides:object) => api('caller','/web/voice-note','PUT',{...message,expiresIn:300,...overrides})
+  expect((await upload({consent:false})).statusCode).toBe(400)
+  expect((await upload({envelope:'plaintext'})).statusCode).toBe(400)
+  expect((await upload({})).json().status).toBe('queued')
+  expect((await upload({})).statusCode).toBe(409)
+  const get = (user:string) => api(user,'/web/voice-note/'+callId)
+  expect((await get('caller')).json().envelope).toBeNull()
+  expect(await openVoiceNote(callId, privateKey, (await get('callee')).json().envelope)).toEqual(data)
+  const action = (user:string,action:string) => api(user,'/web/voice-note/action','POST',{callId,action})
+  expect((await action('caller','received')).statusCode).toBe(404)
+  expect((await action('callee','received')).json().status).toBe('delivered')
+  expect((await get('caller')).json().status).toBe('delivered')
+  expect((await action('caller','delete')).json().status).toBe('deleted')
+  expect((await get('callee')).statusCode).toBe(404)
+  expect((await upload({})).statusCode).toBe(409)
+  const second=crypto.randomUUID()
+  await query(`insert into web_calls(id,caller,callee,target,rate,state,reason,ended_at)
+    values($1,$2,$3,'@callee_b',0,'ended','no_answer',now())`,[second,caller,callee])
+  const next=await sealVoiceNote(second, key, data, true)
+  expect((await upload(next)).statusCode).toBe(200)
+  await query("update voice_notes set expires_at=now()-interval '1 second' where call_id=$1",[second])
+  expect((await api('callee','/web/voice-note/'+second)).statusCode).toBe(404)
+  const { purgeNotes }=await import('../apps/server/src/web/voice-notes.ts')
+  await purgeNotes()
+  expect((await query('select 1 from voice_notes where call_id=$1',[second])).rows.length).toBe(0)
+  expect((await upload(next)).statusCode).toBe(409)
+})
+
+test('android registration requires a session, rotates and signs out',async()=>{
+  const device=crypto.randomUUID()
+  const register=(user:string,token:string|null)=>api(user,'/web/android-push','PUT',{device,token})
+  expect((await register('missing','a'.repeat(100))).statusCode).toBe(401)
+  expect((await register('caller','bad')).statusCode).toBe(400)
+  expect((await register('caller','a'.repeat(100))).json().registered).toBe(true)
+  expect((await register('caller','b'.repeat(100))).json().registered).toBe(true)
+  expect((await query('select token from android_push where device=$1',[device])).rows).toEqual([{token:'b'.repeat(100)}])
+  expect((await register('caller',null)).json().registered).toBe(false)
+  expect((await query('select token from android_push where device=$1',[device])).rows).toEqual([])
+})
+
+test('a scoped free pass hides the permanent identity and revocation wins before answer',async()=>{
+  await query("delete from web_relations")
+  const target=(await api('caller','/web/account')).json().nominoId
+  const permanent=(await api('callee','/web/account')).json().nominoId
+  await api('callee','/web/incoming','PUT',{policy:'contacts'})
+  expect((await api('caller','/web/lookup/'+permanent)).json().exists).toBe(false)
+  const issue=await api('callee','/web/voice-pass','POST',{action:'issue',target,free:true,seconds:300})
+  expect(issue.statusCode).toBe(200)
+  const {alias}=issue.json()
+  expect(alias).not.toBe(permanent)
+  const lookup=await api('caller','/web/lookup/'+alias)
+  expect(lookup.json().nominoId).toBe(alias)
+  expect(lookup.body.includes(permanent)).toBe(false)
+  expect((await api('callee','/web/lookup/'+alias)).json().exists).toBe(false)
+  const callId=crypto.randomUUID()
+  const send=(user:string,t:string)=>api(user,'/web/signal/send','POST',{
+    device:crypto.randomUUID(),message:{callId,t,...(t==='call:invite'?{to:alias}:{})}})
+  expect((await send('caller','call:invite')).json().packets[0].phase).toBe('calling')
+  expect((await api('callee','/web/signal/invite/'+callId)).json().ringing).toBe(true)
+  await api('callee','/web/voice-pass','POST',{action:'revoke',alias})
+  expect((await send('callee','call:answer')).json().packets[0].reason).toBe('no_answer')
+  expect((await api('caller','/web/lookup/'+alias)).json().exists).toBe(false)
+  const history=(await api('caller','/web/recents')).json()
+  expect(history.find((c:{id:string})=>c.id===callId).peer).toBe(alias)
+  await api('callee','/web/incoming','PUT',{policy:'everyone'})
+})
+
+test('expiry suppresses a late ring even after a second migration and a cold restore',async()=>{
+  await pg.exec(await readFile(new URL('../apps/server/src/ledger/schema.sql', import.meta.url),'utf8'))
+  const device=crypto.randomUUID(),id=crypto.randomUUID(),receiver=crypto.randomUUID()
+  const to=(await api('callee','/web/account')).json().nominoId
+  await api('caller','/web/signal/send','POST',{device,message:{t:'call:invite',callId:id,to}})
+  expect((await api('callee','/web/signal/invite/'+id)).json().ringing).toBe(true)
+  await query('update web_calls set deadline_ms=0 where id=$1',[id])
+  expect((await api('callee','/web/signal/invite/'+id)).json().ringing).toBe(false)
+  const {restore}=await import('../apps/server/src/web/signaling.ts')
+  await restore()
+  const poll=await api('callee','/web/signal/poll?device='+receiver+'&after=0')
+  expect(poll.json().packets.find((p:{callId:string})=>p.callId===id)?.reason).toBe('no_answer')
+  const late=await api('callee','/web/signal/send','POST',{device:receiver,message:{t:'call:answer',callId:id}})
+  expect(late.json().packets[0].phase).toBe('ended')
+})

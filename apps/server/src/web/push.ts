@@ -23,7 +23,7 @@ export function validPushEndpoint(raw: string) {
     return false
   }
 }
-export async function notifyInvite(userId: string, callId: string) {
+export async function notifyInvite(userId: string, callId: string, expiresAt: number, cancel = false) {
   if (!configured) return
   const { rows } = await db().query(
     'select endpoint,keys from web_push where owner=$1 order by last_used_at desc,endpoint limit $2',
@@ -34,8 +34,8 @@ export async function notifyInvite(userId: string, callId: string) {
       try {
         await webpush.sendNotification(
           { endpoint: sub.endpoint, keys: sub.keys },
-          JSON.stringify({ callId }),
-          { TTL: 30, timeout: 4000 },
+          JSON.stringify({ callId, expiresAt, cancel }),
+          { TTL: cancel ? 30 : Math.max(0, Math.floor((expiresAt - Date.now()) / 1000)), timeout: 4000 },
         )
       } catch (e) {
         if ([404, 410].includes((e as { statusCode: number }).statusCode))

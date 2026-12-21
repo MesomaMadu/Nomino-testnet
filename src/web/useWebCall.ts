@@ -3,11 +3,13 @@ import { api } from '@/lib/api'
 import { voiceCapture } from '@/lib/voice-capture'
 import { dialTarget } from '@shared/nomino-id'
 import { CALL } from '@shared/config/call'
+import { assess, Recovery, type Sample } from '@shared/media-health'
 import type { WebCall } from './workspace-types'
 
-type StatePacket = WebCall & { callId: string; elapsedMs: number; ageMs: number }
+type StatePacket = WebCall & { callId: string; elapsedMs: number; ageMs: number; revision: number; expiresAt: number; status: string }
 type Packet = StatePacket & {
   t: string
+  restart?: boolean
   code: string
   iceServers: RTCIceServer[]
   candidate: RTCIceCandidateInit
@@ -26,6 +28,8 @@ export function useWebCall(identity: string | undefined, onHistory: () => void) 
   const [call, setCall] = useState<WebCall | null>(null)
   const [remote, setRemote] = useState<MediaStream | null>(null)
   const [notice, setNotice] = useState('')
+  const revisions = useRef(new Map<string,number>())
+  const lastAck = useRef(0)
   const ws = useRef<WebSocket | null>(null)
   const mode = useRef<'ws' | 'http' | null>(null)
   const deviceId = useRef<string>('')
@@ -90,12 +94,18 @@ export function useWebCall(identity: string | undefined, onHistory: () => void) 
           }
         })
         .catch(() => {
+          if (t === 'call:invite' && pending.current === callId && !current.current) {
+            clean()
+            void api('/web/signal/send', {
+              method:'POST', body:JSON.stringify({device:dev,message:{t:'call:cancel',callId}}),
+            }).catch(()=>{})
+          }
           setNotice('Could not reach the calling service. Please try again.')
         })
       return
     }
-    throw Error('Connecting to the calling service. Try again shortly.')
-  }, [])
+    if (t === 'call:invite' || t === 'call:answer') throw Error('Connecting to the calling service. Try again shortly.')
+  }, [clean])
 
   async function microphone(id: string) {
     if (!navigator.mediaDevices?.getUserMedia) throw Error('Microphone access needs a secure browser tab.')
@@ -123,6 +133,7 @@ export function useWebCall(identity: string | undefined, onHistory: () => void) 
     let queue = Promise.resolve()
     let offer: string | null = null
     let lastSignalId = 0
+    let deadline = 0
     const dev = getDeviceId()
     deviceId.current = dev
 
@@ -163,16 +174,7 @@ export function useWebCall(identity: string | undefined, onHistory: () => void) 
         }
       }
       p.onconnectionstatechange = () => {
-        if (!isConnected() || current.current?.id !== id) return
         if (p.connectionState === 'connected') markConnected()
-        if (p.connectionState === 'failed' && current.current.phase === 'active')
-          send('call:end', id, { reason: 'network' })
-      }
-      p.oniceconnectionstatechange = () => {
-        if (!isConnected() || current.current?.id !== id) return
-        if (p.iceConnectionState === 'connected' || p.iceConnectionState === 'completed') markConnected()
-        if (p.iceConnectionState === 'failed' && current.current.phase === 'active')
-          send('call:end', id, { reason: 'network' })
       }
       return p
     }
@@ -187,6 +189,16 @@ export function useWebCall(identity: string | undefined, onHistory: () => void) 
 
     async function handle(m: Packet) {
       if (disposed) return
+      if (m.t === 'media:health' && current.current?.id === m.callId) {
+        lastAck.current = Date.now()
+        if (m.restart && current.current.phase === 'active' && pc.current) {
+          if (current.current.direction === 'outgoing') await restart(pc.current,m.callId)
+          else send('rtc:restart',m.callId)
+        }
+        setNotice(m.status === 'reconnecting' ? 'Reconnecting audio…' :
+          m.status === 'interrupted' ? 'Audio interrupted.' : '')
+        return
+      }
       if (m.t === 'error') {
         if (m.code === 'call-ended') {
           if (current.current?.id === m.callId) {
@@ -224,6 +236,14 @@ export function useWebCall(identity: string | undefined, onHistory: () => void) 
         return
       }
       if (m.t === 'call:state') {
+        const prior = revisions.current.get(m.callId) ?? -1
+        if (prior >= m.revision) return
+        if (m.phase === 'ended' && current.current?.id !== m.callId && pending.current !== m.callId) return
+        if ((m.phase === 'ringing' || m.phase === 'calling') && m.expiresAt <= Date.now()) return
+        if ((m.phase === 'active' || m.phase === 'connecting') && (!local.current || m.ratePerSecond !== '0')) return
+        deadline = m.expiresAt
+        revisions.current.set(m.callId, m.revision)
+        if (revisions.current.size > 128) revisions.current.delete(revisions.current.keys().next().value!)
         setNotice('')
         if (current.current?.id !== m.callId) {
           offer = null
@@ -254,6 +274,7 @@ export function useWebCall(identity: string | undefined, onHistory: () => void) 
           send('rtc:config', m.callId)
         }
         if (m.phase === 'active') {
+          lastAck.current = Date.now()
           activeAt.current = Date.now() - m.elapsedMs
           local.current?.getAudioTracks().forEach((t) => (t.enabled = !next.muted))
         }
@@ -264,7 +285,9 @@ export function useWebCall(identity: string | undefined, onHistory: () => void) 
         return
       }
       if (m.callId !== current.current?.id || current.current.phase === 'ended') return
-      if (m.t === 'rtc:config') {
+      if (m.t === 'rtc:restart' && current.current.direction === 'outgoing' && pc.current) {
+        await restart(pc.current, m.callId)
+      } else if (m.t === 'rtc:config') {
         config.current = m.iceServers
         if (current.current.direction === 'outgoing') {
           const p = peer(m.callId)
@@ -279,6 +302,7 @@ export function useWebCall(identity: string | undefined, onHistory: () => void) 
         else offer = m.sdp
       } else if (m.t === 'rtc:answer') {
         const p = peer(m.callId)
+        if (p.signalingState !== 'have-local-offer') return
         await p.setRemoteDescription({ type: 'answer', sdp: m.sdp })
         for (const candidate of ice.current.splice(0)) await p.addIceCandidate(candidate)
       } else if (m.t === 'rtc:ice') {
@@ -292,7 +316,7 @@ export function useWebCall(identity: string | undefined, onHistory: () => void) 
         .then(() => handle(pkt))
         .catch(() => {
           setNotice('The audio connection could not be established.')
-          if (current.current?.phase === 'active') send('call:end', current.current.id, { reason: 'network' })
+          // Media health sampling handles persistent failures without tearing down on a single ICE error.
         })
       return queue
     }
@@ -360,13 +384,11 @@ export function useWebCall(identity: string | undefined, onHistory: () => void) 
         }
         s.onclose = () => {
           if (disposed) return
-          if (!opened) {
+          if (!opened && !current.current) {
             // Serverless deployment without WebSockets — switch immediately to HTTP signaling.
             startHttpSignaling()
             return
           }
-          clean()
-          commit(null)
           mode.current = null
           setNotice('Reconnecting to Nomino…')
           retry = setTimeout(connectWs, CALL.DELIVERY_ACK_MS)
@@ -380,11 +402,22 @@ export function useWebCall(identity: string | undefined, onHistory: () => void) 
 
     const timer = setInterval(() => {
       const c = current.current
+      if (c && deadline && Date.now() >= deadline && ['calling','ringing','connecting'].includes(c.phase)) {
+        revisions.current.set(c.id, Number.MAX_SAFE_INTEGER)
+        clean()
+        commit({ ...c, phase: 'ended', reason: c.phase === 'connecting' ? 'network' : 'no_answer' })
+        return
+      }
+      if (c?.phase === 'connecting' && pc.current?.connectionState === 'connected' && isConnected())
+        send('media:ready', c.id)
       if (c?.phase === 'active' && activeAt.current) {
+        if (Date.now() - lastAck.current >= CALL.RECOVERY_MS) {
+          clean()
+          commit({ ...c, phase: 'ended', reason: 'network' })
+          return
+        }
         const secs = Math.max(0, Math.floor((Date.now() - activeAt.current) / 1000))
-        const rate = BigInt(c.ratePerSecond ?? '0')
-        const owed = rate > 0n ? String(rate * BigInt(secs)) : '0'
-        commit({ ...c, seconds: secs, amount: owed })
+        commit({ ...c, seconds: secs, amount: '0' })
       }
     }, 1000)
 
@@ -401,12 +434,26 @@ export function useWebCall(identity: string | undefined, onHistory: () => void) 
     }
   }, [identity, clean, commit, releaseMedia, send])
 
+  const lastRestart = useRef(0)
+  async function restart(p: RTCPeerConnection, id: string) {
+    if (p.signalingState !== 'stable' || Date.now() - lastRestart.current < CALL.ICE_RESTART_MS) return
+    lastRestart.current = Date.now()
+    const offer = await p.createOffer({iceRestart:true})
+    if (pc.current !== p || current.current?.id !== id) return
+    await p.setLocalDescription(offer)
+    send('rtc:offer', id, {sdp: p.localDescription!.sdp})
+  }
+
   const activeCallId = call?.phase === 'active' ? call.id : null
   useEffect(() => {
     if (!activeCallId) return
     let stopped = false
+    let previous: Sample | undefined
+    const recovery = new Recovery()
     async function sample() {
-      const stats = await pc.current?.getStats()
+      const p = pc.current
+      if (!p) return
+      const stats = await p.getStats()
       if (!stats || stopped) return
       if (mode.current !== 'http' && ws.current?.readyState !== WebSocket.OPEN) return
       const records = Array.from(stats.values())
@@ -414,11 +461,47 @@ export function useWebCall(identity: string | undefined, onHistory: () => void) 
       const pair = transport
         ? stats.get(transport.selectedCandidatePairId)
         : records.find((r) => r.type === 'candidate-pair' && r.nominated && r.state === 'succeeded')
+      const audio = records.find(r => r.type === 'inbound-rtp' && r.kind === 'audio')
+      const out = records.find(r => r.type === 'outbound-rtp' && r.kind === 'audio')
+      const player = remote && Array.from(document.querySelectorAll('audio')).find(el => el.srcObject === remote)
+      const mic = local.current?.getAudioTracks()[0]
+      const now = Date.now()
+      const sample: Sample = { at: now, connected: p.connectionState === 'connected' &&
+          !['failed','disconnected'].includes(p.iceConnectionState),
+        interrupted: !mic || mic.readyState !== 'live' || mic.muted || !!player?.paused,
+        received: audio?.packetsReceived, sent: out?.packetsSent, lost: audio?.packetsLost,
+        playback: player?.currentTime, jitterMs: (audio?.jitter ?? 0)*1000, rttMs: (pair?.currentRoundTripTime ?? 0)*1000 }
+      const {status,bitrate,buffer}=assess(previous,sample)
+      previous=sample
+      send('media:health',activeCallId!,{
+        status, sentPackets:out?.packetsSent??0, receivedPackets:audio?.packetsReceived??0, muted:!mic?.enabled,
+      })
+      const action=recovery.update(status,now)
+      if (action==='end') {
+        send('call:end', activeCallId!, {reason:'network'})
+        return
+      }
+      if (action==='restart') {
+        if (current.current?.direction==='outgoing') await restart(p,activeCallId!)
+        else send('rtc:restart',activeCallId!)
+      }
+      for (const sender of p.getSenders()) {
+        if (sender.track?.kind!=='audio') continue
+        const params=sender.getParameters()
+        if(params.encodings?.[0] && params.encodings[0].maxBitrate!==bitrate) {
+          params.encodings[0].maxBitrate=bitrate
+          await sender.setParameters(params).catch(()=>{})
+        }
+      }
+      for(const receiver of p.getReceivers()) {
+        if ('jitterBufferTarget' in receiver) {
+          try { receiver.jitterBufferTarget=buffer } catch { /* optional capability */ }
+        }
+      }
       if (!pair) return
       const relay = [pair.remoteCandidateId, pair.localCandidateId].some(
         (id) => stats.get(id)?.candidateType === 'relay',
       )
-      const audio = records.find((r) => r.type === 'inbound-rtp' && r.kind === 'audio')
       send('rtc:stats', activeCallId!, {
         relay,
         sent: pair.bytesSent ?? 0,
@@ -435,12 +518,12 @@ export function useWebCall(identity: string | undefined, onHistory: () => void) 
       void sample().catch(() => {})
     }
     measure()
-    const interval = setInterval(measure, CALL.HEARTBEAT_MS)
+    const interval = setInterval(measure, CALL.MEDIA_SAMPLE_MS)
     return () => {
       stopped = true
       clearInterval(interval)
     }
-  }, [activeCallId, send])
+  }, [activeCallId, remote, send])
 
   return {
     call: identity ? call : null,
@@ -452,7 +535,7 @@ export function useWebCall(identity: string | undefined, onHistory: () => void) 
       if (pending.current || (current.current && current.current.phase !== 'ended'))
         throw Error('Finish your current call first.')
       if (mode.current !== 'http' && ws.current?.readyState !== WebSocket.OPEN) {
-        mode.current = 'http'
+        throw Error('Connecting to Nomino. Try again shortly.')
       }
       const id = crypto.randomUUID()
       commit(null)
@@ -484,6 +567,7 @@ export function useWebCall(identity: string | undefined, onHistory: () => void) 
     onEnd() {
       const c = current.current
       if (!c) return
+      revisions.current.set(c.id, Number.MAX_SAFE_INTEGER)
       if (c.phase === 'calling' || c.phase === 'ringing') {
         send(c.direction === 'outgoing' ? 'call:cancel' : 'call:decline', c.id)
         clean()
